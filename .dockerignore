@@ -1,0 +1,11 @@
+**/node_modules
+server/internal/interfaceweb/dist/app
+server/internal/interfaceweb/dist/drawio
+bin
+.git
+docs
+deploy
+testdata
+*.tar
+**/.env
+**/.env.*

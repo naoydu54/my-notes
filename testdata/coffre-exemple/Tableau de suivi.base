@@ -1,0 +1,9 @@
+filters:
+  and:
+    - file.hasTag("projet")
+views:
+  - type: table
+    name: Projets
+    order:
+      - file.name
+      - statut

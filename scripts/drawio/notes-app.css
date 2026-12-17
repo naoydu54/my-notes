@@ -1,0 +1,14 @@
+/*
+ * Ajustements de l'interface de draw.io pour le serveur de notes (copié dans
+ * styles/notes-app.css par scripts/drawio.sh ; chargé après grapheditor.css).
+ * Aucune ressource externe.
+ */
+
+/* Lien (logo GitHub) vers le dépôt de draw.io, en bas à droite à côté des
+   onglets de pages : il ouvrirait un site externe, sans intérêt ici. Le style
+   en ligne de draw.io (display:flex) est surchargé par !important. */
+a[href="https://github.com/jgraph/drawio"],
+a[href^="https://github.com/jgraph/drawio"] > img[src$="github-logo.svg"],
+a[href^="https://github.com/jgraph/drawio"] > img[src$="github-logo-white.svg"] {
+	display: none !important;
+}

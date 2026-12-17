@@ -1,0 +1,277 @@
+// Apparence de l'éditeur. Tout est déclaré ici (EditorView.theme) car
+// l'éditeur vit dans un « shadow DOM » : les styles de la page ne s'y appliquent
+// pas, et ceux de CodeMirror y sont posés par feuilles de style construites
+// (adoptedStyleSheets), compatibles avec la CSP « style-src 'self' ».
+// Les variables CSS (--texte, --accent…) traversent le shadow DOM.
+
+import { EditorView } from '@codemirror/view'
+
+export const themeEditeur = EditorView.theme({
+  '&': {
+    height: '100%',
+    color: 'var(--texte)',
+    backgroundColor: 'transparent',
+    fontSize: '16px', // évite le zoom automatique de Safari iOS
+  },
+  '&.cm-focused': { outline: 'none' },
+  '.cm-scroller': {
+    fontFamily: 'system-ui, -apple-system, "Segoe UI", Roboto, sans-serif',
+    lineHeight: '1.6',
+    overflow: 'auto',
+    WebkitOverflowScrolling: 'touch',
+  },
+  '.cm-content': {
+    maxWidth: '48rem',
+    margin: '0 auto',
+    padding: '1rem 1rem calc(env(safe-area-inset-bottom) + 40vh) 1rem',
+    caretColor: 'var(--accent-texte)',
+  },
+  '.cm-cursor, .cm-dropCursor': { borderLeftColor: 'var(--accent-texte)', borderLeftWidth: '2px' },
+  '&.cm-focused > .cm-scroller > .cm-selectionLayer .cm-selectionBackground, .cm-selectionBackground, ::selection':
+    { backgroundColor: 'var(--fond-actif) !important' },
+  '.cm-activeLine': { backgroundColor: 'transparent' },
+
+  // Titres
+  '.cm-titre': { fontWeight: '700', lineHeight: '1.3' },
+  '.cm-titre-1': { fontSize: '1.75em', paddingTop: '0.4em' },
+  '.cm-titre-2': { fontSize: '1.45em', paddingTop: '0.35em' },
+  '.cm-titre-3': { fontSize: '1.25em', paddingTop: '0.3em' },
+  '.cm-titre-4': { fontSize: '1.1em' },
+  '.cm-titre-5, .cm-titre-6': { fontSize: '1em' },
+
+  // Mise en forme en ligne
+  '.cm-gras': { fontWeight: '700' },
+  '.cm-italique': { fontStyle: 'italic' },
+  '.cm-barre': { textDecoration: 'line-through' },
+  '.cm-surligne': { backgroundColor: 'rgba(255, 208, 0, 0.4)', borderRadius: '2px' },
+  '.cm-code-en-ligne': {
+    fontFamily: 'var(--mono)',
+    fontSize: '0.9em',
+    backgroundColor: 'var(--fond-survol)',
+    borderRadius: '4px',
+    padding: '0 0.2em',
+  },
+  '.cm-lien, .cm-lien-interne': {
+    color: 'var(--accent-texte)',
+    textDecoration: 'underline',
+    textUnderlineOffset: '2px',
+    cursor: 'pointer',
+    WebkitTouchCallout: 'none',
+  },
+  '.cm-integration': { color: 'var(--accent-texte)' },
+  '.cm-etiquette': {
+    color: 'var(--accent-texte)',
+    backgroundColor: 'var(--fond-actif)',
+    borderRadius: '999px',
+    padding: '0 0.35em',
+  },
+  '.cm-tache-faite': { textDecoration: 'line-through', color: 'var(--discret)' },
+
+  // Blocs
+  '.cm-citation': { borderLeft: '3px solid var(--bordure)', paddingLeft: '0.75em !important', color: 'var(--discret)' },
+  // Encadrés façon Obsidian (« > [!type] Titre ») : couleurs de style.css (--co-*).
+  '.cm-callout': {
+    '--co': 'var(--co-note)',
+    borderLeft: '4px solid rgb(var(--co))',
+    backgroundColor: 'rgba(var(--co), 0.08)',
+    paddingLeft: '0.75em !important',
+  },
+  // Citations et encadrés imbriqués : chaque niveau est décalé (la barre de couleur suit).
+  '.cm-niveau-2': { marginLeft: '1.25em' },
+  '.cm-niveau-3': { marginLeft: '2.5em' },
+  '.cm-niveau-4': { marginLeft: '3.75em' },
+  '.cm-niveau-5': { marginLeft: '5em' },
+  '.cm-niveau-6': { marginLeft: '6.25em' },
+  '.cm-callout-premiere': { fontWeight: '600', color: 'rgb(var(--co))', borderTopRightRadius: '6px' },
+  '.cm-callout-marque': { color: 'rgb(var(--co))', fontFamily: 'var(--mono)', fontSize: '0.9em' },
+  '.cm-callout-entete': { display: 'inline-flex', alignItems: 'baseline', gap: '0.4em', marginRight: '0.4em' },
+  '.cm-callout-icone': { display: 'inline-block', width: '1.2em', textAlign: 'center', fontVariantEmoji: 'text' },
+  '.cm-callout-icone::before': { content: "'✎'" },
+  '.cm-callout-abstract': { '--co': 'var(--co-abstract)' },
+  '.cm-callout-info': { '--co': 'var(--co-info)' },
+  '.cm-callout-todo': { '--co': 'var(--co-todo)' },
+  '.cm-callout-tip': { '--co': 'var(--co-tip)' },
+  '.cm-callout-success': { '--co': 'var(--co-success)' },
+  '.cm-callout-question': { '--co': 'var(--co-question)' },
+  '.cm-callout-warning': { '--co': 'var(--co-warning)' },
+  '.cm-callout-failure': { '--co': 'var(--co-failure)' },
+  '.cm-callout-danger': { '--co': 'var(--co-danger)' },
+  '.cm-callout-bug': { '--co': 'var(--co-bug)' },
+  '.cm-callout-example': { '--co': 'var(--co-example)' },
+  '.cm-callout-quote': { '--co': 'var(--co-quote)' },
+  '.cm-callout-abstract .cm-callout-icone::before': { content: "'☰'" },
+  '.cm-callout-info .cm-callout-icone::before': { content: "'ℹ'" },
+  '.cm-callout-todo .cm-callout-icone::before': { content: "'☑'" },
+  '.cm-callout-tip .cm-callout-icone::before': { content: "'✦'" },
+  '.cm-callout-success .cm-callout-icone::before': { content: "'✓'" },
+  '.cm-callout-question .cm-callout-icone::before': { content: "'?'" },
+  '.cm-callout-warning .cm-callout-icone::before': { content: "'⚠'" },
+  '.cm-callout-failure .cm-callout-icone::before': { content: "'✗'" },
+  '.cm-callout-danger .cm-callout-icone::before': { content: "'⚡'" },
+  '.cm-callout-bug .cm-callout-icone::before': { content: "'✱'" },
+  '.cm-callout-example .cm-callout-icone::before': { content: "'◆'" },
+  '.cm-callout-quote .cm-callout-icone::before': { content: "'❝'" },
+  '.cm-bloc-code': {
+    fontFamily: 'var(--mono)',
+    fontSize: '0.9em',
+    backgroundColor: 'var(--fond-lateral)',
+  },
+  '.cm-frontmatter': {
+    fontFamily: 'var(--mono)',
+    fontSize: '0.85em',
+    color: 'var(--discret)',
+    backgroundColor: 'var(--fond-lateral)',
+  },
+  // Images, dessins et PDF intégrés (blocs d'aperçu)
+  '.cm-integrations': {
+    display: 'flex',
+    flexWrap: 'wrap',
+    alignItems: 'flex-start',
+    gap: '0.5em',
+    padding: '0.25em 0',
+    cursor: 'text',
+  },
+  '.cm-image': {
+    display: 'block',
+    maxWidth: '100%',
+    height: 'auto',
+    borderRadius: '4px',
+  },
+  '.cm-integration-dessin': { maxWidth: '100%' },
+  '.cm-apercu-dessin': {
+    border: '1px solid var(--bordure)',
+    borderRadius: '8px',
+    background: '#fff',
+    cursor: 'pointer',
+  },
+  '.cm-diagramme': {
+    boxSizing: 'content-box',
+    maxWidth: 'calc(100% - 14px)',
+    padding: '6px',
+    background: '#fff',
+    border: '1px solid var(--bordure)',
+    borderRadius: '8px',
+  },
+  '.cm-integration-fichier.cm-integration-dessin-vide': {
+    padding: '0.9em 1.2em',
+    border: '1px dashed var(--bordure)',
+    borderRadius: '8px',
+    color: 'var(--discret)',
+    backgroundColor: 'var(--fond-lateral)',
+  },
+  '.cm-integration-fichier': {
+    display: 'inline-block',
+    padding: '0.2em 0.6em',
+    border: '1px solid var(--bordure)',
+    borderRadius: '6px',
+    color: 'var(--accent-texte)',
+    fontSize: '0.9em',
+    cursor: 'pointer',
+    overflowWrap: 'anywhere',
+  },
+  '.cm-integration-absente': {
+    display: 'inline-block',
+    padding: '0.1em 0.5em',
+    border: '1px dashed var(--bordure)',
+    borderRadius: '6px',
+    color: 'var(--discret)',
+    fontSize: '0.85em',
+    overflowWrap: 'anywhere',
+  },
+
+  // Propriétés (frontmatter) affichées en tableau
+  '.cm-proprietes': {
+    display: 'grid',
+    gridTemplateColumns: 'fit-content(45%) minmax(0, 1fr)',
+    columnGap: '1em',
+    margin: '0 0 0.75em',
+    padding: '0.4em 0.6em',
+    border: '1px solid var(--bordure)',
+    borderRadius: '8px',
+    fontSize: '0.9em',
+    cursor: 'text',
+  },
+  '.cm-proprietes-titre': {
+    gridColumn: '1 / -1',
+    color: 'var(--discret)',
+    fontSize: '0.85em',
+    fontWeight: '600',
+    paddingBottom: '0.2em',
+  },
+  '.cm-propriete': { display: 'contents' },
+  '.cm-propriete-cle, .cm-propriete-valeur': {
+    padding: '0.25em 0',
+    borderTop: '1px solid var(--bordure)',
+  },
+  '.cm-propriete-cle': {
+    color: 'var(--discret)',
+    whiteSpace: 'nowrap',
+    overflow: 'hidden',
+    textOverflow: 'ellipsis',
+  },
+  '.cm-propriete-valeur': { overflowWrap: 'anywhere', minWidth: '0' },
+  '.cm-pastille': {
+    display: 'inline-block',
+    margin: '0 0.3em 0.2em 0',
+    padding: '0 0.55em',
+    borderRadius: '999px',
+    backgroundColor: 'var(--fond-actif)',
+  },
+  '.cm-puce': { display: 'inline-block', width: '0.8em', color: 'var(--discret)' },
+  '.cm-separateur': {
+    display: 'inline-block',
+    width: '100%',
+    verticalAlign: 'middle',
+    borderTop: '1px solid var(--bordure)',
+  },
+  '.cm-case': {
+    width: '1.05em',
+    height: '1.05em',
+    margin: '0 0.35em 0 0',
+    verticalAlign: '-0.15em',
+    accentColor: 'var(--accent)',
+    cursor: 'pointer',
+  },
+
+  // Coloration du code (classes « tok-* » de @lezer/highlight)
+  '.tok-keyword, .tok-operator.tok-definition': { color: 'var(--tok-mot-cle)' },
+  '.tok-string, .tok-string2': { color: 'var(--tok-chaine)' },
+  '.tok-number, .tok-bool, .tok-atom': { color: 'var(--tok-nombre)' },
+  '.tok-comment': { color: 'var(--discret)', fontStyle: 'italic' },
+  '.tok-variableName.tok-definition, .tok-function': { color: 'var(--tok-fonction)' },
+  '.tok-typeName, .tok-className': { color: 'var(--tok-type)' },
+  '.tok-propertyName': { color: 'var(--tok-propriete)' },
+  '.tok-meta, .tok-processingInstruction': { color: 'var(--discret)' },
+
+  // Menus de complétion : grands pour le doigt.
+  '.cm-tooltip': {
+    border: '1px solid var(--bordure)',
+    backgroundColor: 'var(--fond)',
+    borderRadius: '10px',
+    boxShadow: 'var(--ombre)',
+    overflow: 'hidden',
+  },
+  '.cm-tooltip.cm-tooltip-autocomplete > ul': {
+    fontFamily: 'system-ui, -apple-system, "Segoe UI", Roboto, sans-serif',
+    maxHeight: 'min(50vh, 22rem)',
+    minWidth: '16rem',
+    maxWidth: 'min(90vw, 28rem)',
+  },
+  '.cm-tooltip.cm-tooltip-autocomplete > ul > li': {
+    padding: '0.35rem 0.75rem !important',
+    minHeight: '40px',
+    display: 'flex',
+    alignItems: 'center',
+    gap: '0.5rem',
+  },
+  '.cm-tooltip-autocomplete ul li[aria-selected]': {
+    backgroundColor: 'var(--accent) !important',
+    color: '#fff !important',
+  },
+  '.cm-completionDetail': { marginLeft: 'auto', fontStyle: 'normal', opacity: '0.7', fontSize: '0.85em' },
+  '.cm-completionIcon': { display: 'none' },
+  '.cm-option-grisee': { opacity: '0.5' },
+  '.cm-completionMatchedText': { textDecoration: 'none', fontWeight: '700' },
+  '.cm-panels': { backgroundColor: 'var(--fond-lateral)', color: 'var(--texte)' },
+  '.cm-searchMatch': { backgroundColor: 'rgba(255, 208, 0, 0.4)' },
+})

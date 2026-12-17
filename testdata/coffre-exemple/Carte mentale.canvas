@@ -1,0 +1,8 @@
+{
+	"nodes":[
+		{"id":"n1","type":"file","file":"Projet Été.md","x":0,"y":0,"width":400,"height":300},
+		{"id":"n2","type":"text","text":"Idée","x":500,"y":0,"width":200,"height":60},
+		{"id":"n3","type":"file","file":"Dessins/Schéma.excalidraw.md","x":0,"y":400,"width":400,"height":300}
+	],
+	"edges":[{"id":"e1","fromNode":"n1","fromSide":"right","toNode":"n2","toSide":"left"}]
+}

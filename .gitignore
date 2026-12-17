@@ -1,0 +1,9 @@
+node_modules/
+server/internal/interfaceweb/dist/app/
+server/internal/interfaceweb/dist/drawio/
+bin/
+.env
+.env.*
+*.log
+/tmp/
+*.tar

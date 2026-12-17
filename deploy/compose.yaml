@@ -1,0 +1,20 @@
+# Container Manager (Synology) : Projet > Créer > coller ce fichier.
+# Remplir les 4 lignes marquées ◀. Autres réglages : voir LISEZMOI.md.
+
+services:
+  notes:
+    image: ghcr.io/COMPTE/notes-app:latest
+    container_name: notes
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8090:8080"                 # le proxy inversé DSM pointe ici
+    volumes:
+      - /volume1/notes:/data/notes            # ◀ dossier des notes
+    environment:
+      TZ: Europe/Paris
+      NOTES_UTILISATEUR: "moi"                # ◀ identifiant
+      NOTES_MOT_DE_PASSE_EMPREINTE: ""        # ◀ « hash-password », chaque $ doublé en $$
+      NOTES_ORIGINE_PUBLIQUE: "https://notes.exemple.fr"   # ◀ adresse exacte
+    read_only: true
+    security_opt: [no-new-privileges:true]
+    mem_limit: 256m

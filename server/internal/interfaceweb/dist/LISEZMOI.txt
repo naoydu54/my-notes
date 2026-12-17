@@ -1,0 +1,5 @@
+Ce dossier reçoit l'interface compilée par Vite (sous-dossier app/, non versionné).
+Construire avec : make web
+
+Le sous-dossier drawio/ (non versionné) reçoit l'éditeur de diagrammes draw.io.
+Construire avec : make drawio (ou make drawio DRAWIO_WAR=chemin/vers/draw.war).
