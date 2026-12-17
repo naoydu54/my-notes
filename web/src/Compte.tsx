@@ -310,12 +310,11 @@ export function FormulaireEmail(props: {
 }
 
 /**
- * Première installation : code d'installation, identifiant, mot de passe ;
+ * Première installation : identifiant, mot de passe (et confirmation) ;
  * puis clé de récupération (une seule fois) ; puis e-mail (facultatif).
  */
 export function PremiereInstallation({ totp, onTermine }: { totp: boolean; onTermine: (r: ResultatConnexion) => void }) {
   const t = useT()
-  const [code, setCode] = useState('')
   const [identifiant, setIdentifiant] = useState('')
   const [motDePasse, setMotDePasse] = useState('')
   const [confirmation, setConfirmation] = useState('')
@@ -328,7 +327,6 @@ export function PremiereInstallation({ totp, onTermine }: { totp: boolean; onTer
   const valider = (e: FormEvent) => {
     e.preventDefault()
     const pb =
-      (code.trim() === '' ? t('compte.codeManquant') : '') ||
       (!identifiantValide(identifiant) ? t('compte.identifiantManquant') : '') ||
       (() => {
         const p = problemeNouveauMotDePasse(motDePasse, confirmation)
@@ -340,7 +338,7 @@ export function PremiereInstallation({ totp, onTermine }: { totp: boolean; onTer
     }
     setErreur('')
     setEnCours(true)
-    installer(code.trim(), identifiant.trim(), motDePasse)
+    installer(identifiant.trim(), motDePasse)
       .then((r) => {
         setResultat({ ...r, totp })
         setConfirmation('')
@@ -366,20 +364,6 @@ export function PremiereInstallation({ totp, onTermine }: { totp: boolean; onTer
         {etape === 'formulaire' && (
           <form className="connexion" onSubmit={valider}>
             <p>{t('installation.intro')}</p>
-            <label>
-              {t('installation.code')}
-              <input
-                name="code-installation"
-                autoComplete="off"
-                autoCapitalize="characters"
-                spellCheck={false}
-                placeholder="XXXX-XXXX"
-                required
-                value={code}
-                onChange={(e) => setCode(e.target.value)}
-              />
-              <span className="discret">{t('installation.aideCode')}</span>
-            </label>
             <label>
               {t('connexion.identifiant')}
               <input

@@ -73,7 +73,6 @@ var catalogueErreurs = []traduction{
 	{"Version du protocole MCP non prise en charge.", "Unsupported MCP protocol version.", "Versión del protocolo MCP no compatible.", "Nicht unterstützte Version des MCP-Protokolls."},
 
 	// Compte créé depuis l'interface, récupération, e-mail.
-	{"Code d'installation incorrect.", "Incorrect installation code.", "Código de instalación incorrecto.", "Falscher Installationscode."},
 	{"Le compte est défini par la configuration du serveur.", "The account is defined by the server configuration.", "La cuenta está definida por la configuración del servidor.", "Das Konto ist in der Serverkonfiguration festgelegt."},
 	{"Le compte existe déjà.", "The account already exists.", "La cuenta ya existe.", "Das Konto existiert bereits."},
 	{"Le mot de passe se change dans la configuration du serveur (NOTES_MOT_DE_PASSE_EMPREINTE).", "The password is changed in the server configuration (NOTES_MOT_DE_PASSE_EMPREINTE).", "La contraseña se cambia en la configuración del servidor (NOTES_MOT_DE_PASSE_EMPREINTE).", "Das Passwort wird in der Serverkonfiguration geändert (NOTES_MOT_DE_PASSE_EMPREINTE)."},

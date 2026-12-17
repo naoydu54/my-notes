@@ -44,8 +44,8 @@ Commandes :
   healthcheck    vérifie que le serveur répond (code de sortie 0 si oui)
 
 Compte : sans NOTES_UTILISATEUR ni NOTES_MOT_DE_PASSE_EMPREINTE, le compte est créé depuis
-l'interface au premier lancement, avec le code d'installation écrit dans le journal du
-conteneur (« Première installation : … saisissez le code XXXX-XXXX ») ; il est enregistré
+l'interface au premier lancement (écran « Créer votre compte » : identifiant et mot de passe ;
+le journal indique « Aucun compte : ouvrez l'application pour le créer ») ; il est enregistré
 dans .notes-app/compte.json du dossier des notes (mot de passe modifiable dans Réglages →
 Sécurité, clé de récupération et lien par e-mail en cas d'oubli). Pouvoir écrire dans le
 dossier des notes équivaut à pouvoir prendre le compte ; NOTES_CLE_SECRETE durcit ce point.
@@ -64,6 +64,11 @@ Variables d'environnement de « serve » :
   NOTES_PROXYS_CONFIANCE        IP ou réseaux des proxys de confiance, séparés par des virgules
                                 (défaut : passerelle du conteneur ; « aucun » pour n'en avoir aucun)
   PUID, PGID                    compte des fichiers (défaut : déduit du dossier des notes)
+  PGROUPES                      groupes supplémentaires du compte, GID séparés par des virgules
+                                (défaut : PGID et 101, le groupe « administrators » de Synology DSM,
+                                dont les ACL des dossiers partagés accordent souvent l'écriture)
+  Au démarrage, le serveur vérifie qu'il peut écrire dans le dossier des notes (.notes-app) ;
+  sinon il refuse de démarrer et indique le compte et les groupes utilisés.
   NOTES_DOSSIER                 dossier des notes (défaut /data/notes)
   NOTES_ADRESSE                 adresse d'écoute (défaut :8080)
   NOTES_SESSION_DUREE_MAX       durée maximale d'une session, ex. 30d, 12h, 90m (défaut 30d) ;
@@ -135,7 +140,13 @@ func servir() error {
 	if id, change, err := prendreIdentite(cfg.DossierNotes); err != nil {
 		return err
 	} else if change {
-		journal.Info("compte des notes adopté", "uid", id.uid, "gid", id.gid)
+		groupes, _ := os.Getgroups()
+		journal.Info("compte des notes adopté", "uid", id.uid, "gid", id.gid, "groupes", fmt.Sprint(groupes))
+	}
+	// Le compte doit pouvoir écrire dans le dossier des notes : le vérifier
+	// tout de suite plutôt qu'à la création du compte.
+	if err := verifierEcriture(cfg.DossierNotes); err != nil {
+		return err
 	}
 	if cfg.ProxysAuto {
 		// Port publié sur 127.0.0.1 : seul l'hôte (le reverse proxy du NAS)
@@ -278,7 +289,7 @@ func genererEmpreinte(entree *os.File, sortie, messages io.Writer) error {
 func verifierSante() error {
 	if os.Geteuid() == 0 {
 		// Rien à faire en root pour une simple requête HTTP.
-		if err := changerCompte(identite{compteNobody, compteNobody}); err != nil {
+		if err := changerCompte(identite{compteNobody, compteNobody}, []int{compteNobody}); err != nil {
 			return err
 		}
 	}

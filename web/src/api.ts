@@ -186,9 +186,9 @@ export const seDeconnecter = () => appeler<EtatSession>('/api/deconnexion', { me
 
 // --- Compte : installation, mot de passe, récupération ---------------------------
 
-/** Première installation : crée le compte avec le code affiché dans le journal, puis connecte. */
-export const installer = (code: string, identifiant: string, motDePasse: string) =>
-  appeler<ResultatConnexion>('/api/installation', { methode: 'POST', corps: { code, identifiant, motDePasse } })
+/** Première installation : crée le compte (identifiant, mot de passe), puis connecte. */
+export const installer = (identifiant: string, motDePasse: string) =>
+  appeler<ResultatConnexion>('/api/installation', { methode: 'POST', corps: { identifiant, motDePasse } })
 
 /** Mot de passe oublié : clé de récupération + nouveau mot de passe ; une nouvelle clé est renvoyée. */
 export const recupererParCle = (cle: string, nouveau: string) =>

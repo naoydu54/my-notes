@@ -122,14 +122,14 @@ func decoder(t *testing.T, w *httptest.ResponseRecorder) map[string]any {
 
 const mdpInstall = "phrase de passe solide"
 
-func corpsInstallation(code, id, mdp string) string {
-	return fmt.Sprintf(`{"code":%q,"identifiant":%q,"motDePasse":%q}`, code, id, mdp)
+func corpsInstallation(id, mdp string) string {
+	return fmt.Sprintf(`{"identifiant":%q,"motDePasse":%q}`, id, mdp)
 }
 
 // installer : installation réussie ; renvoie cookie et clé de récupération.
 func installerCompte(t *testing.T, s *Serveur, h http.Handler) (*http.Cookie, string) {
 	t.Helper()
-	w := requete(h, "POST", "/api/installation", corpsInstallation(strings.ToLower(s.codeInstallation), "moi", mdpInstall), nil)
+	w := requete(h, "POST", "/api/installation", corpsInstallation("moi", mdpInstall), nil)
 	if w.Code != http.StatusOK {
 		t.Fatalf("installation : %d %s", w.Code, w.Body.String())
 	}
@@ -146,7 +146,7 @@ func TestCompteParVariablesInchange(t *testing.T) {
 	if m["installation"] != nil || m["compteModifiable"] != false {
 		t.Errorf("session : %v", m)
 	}
-	if w := requete(h, "POST", "/api/installation", corpsInstallation("AAAA-AAAA", "x", mdpInstall), nil); w.Code != http.StatusConflict {
+	if w := requete(h, "POST", "/api/installation", corpsInstallation("x", mdpInstall), nil); w.Code != http.StatusConflict {
 		t.Errorf("installation avec compte par variables : %d", w.Code)
 	}
 	w := requete(h, "POST", "/api/connexion", corpsConnexion("moi", "secret très long", ""), nil)
@@ -173,12 +173,12 @@ func TestInstallation(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	code := s.codeInstallation
-	if !regexp.MustCompile(`^[A-Z2-9]{4}-[A-Z2-9]{4}$`).MatchString(code) || strings.ContainsAny(code, "IOL01") {
-		t.Fatalf("code : %q", code)
+	// Journal : ligne neutre, sans code ni secret.
+	if !strings.Contains(journal.String(), "Aucun compte : ouvrez l'application pour le créer") {
+		t.Errorf("ligne d'installation absente du journal :\n%s", journal.String())
 	}
-	if !strings.Contains(journal.String(), "Première installation : ouvrez l'application et saisissez le code "+code) {
-		t.Errorf("code absent du journal :\n%s", journal.String())
+	if strings.Contains(strings.ToLower(journal.String()), "code") {
+		t.Errorf("le journal ne doit plus mentionner de code :\n%s", journal.String())
 	}
 	m := decoder(t, requete(h, "GET", "/api/session", "", nil))
 	if m["installation"] != true || m["connecte"] != false || m["clesAcces"] != false {
@@ -202,49 +202,38 @@ func TestInstallation(t *testing.T) {
 		}
 	}
 	// Origine vérifiée.
-	w := requete(h, "POST", "/api/installation", corpsInstallation(code, "moi", mdpInstall), func(r *http.Request) { r.Header.Set("Origin", "https://pirate.exemple") })
+	w := requete(h, "POST", "/api/installation", corpsInstallation("moi", mdpInstall), func(r *http.Request) { r.Header.Set("Origin", "https://pirate.exemple") })
 	if w.Code != http.StatusForbidden || !s.enInstallation() {
 		t.Fatalf("origine étrangère : %d", w.Code)
 	}
 	// Saisie invalide : 400, sans consommer de tentative.
 	for _, corps := range []string{
-		corpsInstallation(code, "moi", "court"),
-		corpsInstallation(code, "", mdpInstall),
-		corpsInstallation(code, "moi toi", mdpInstall),
+		corpsInstallation("moi", "court"),
+		corpsInstallation("", mdpInstall),
+		corpsInstallation("moi toi", mdpInstall),
 	} {
 		if w := requete(h, "POST", "/api/installation", corps, nil); w.Code != http.StatusBadRequest {
 			t.Errorf("%s : %d", corps, w.Code)
 		}
 	}
-	// Code faux : 403, puis blocage par le limiteur.
-	bloque := false
-	for i := range 12 {
-		w := requete(h, "POST", "/api/installation", corpsInstallation("ZZZZ-ZZZZ", "moi", mdpInstall), avecIP("198.51.100.7"))
-		if w.Code == http.StatusTooManyRequests {
-			bloque = true
-			break
-		}
-		if w.Code != http.StatusForbidden {
-			t.Fatalf("tentative %d : %d", i, w.Code)
-		}
+	// Adresse bloquée par le limiteur (échecs de connexion antérieurs) :
+	// l'installation passe par le même limiteur.
+	for range 12 {
+		s.limiteur.Echec(auth.CleLimitation("198.51.100.7"))
 	}
-	if !bloque {
-		t.Error("le limiteur doit bloquer les codes faux répétés")
-	}
-	// Bloqué même avec le bon code depuis cette adresse.
-	if w := requete(h, "POST", "/api/installation", corpsInstallation(code, "moi", mdpInstall), avecIP("198.51.100.7")); w.Code != http.StatusTooManyRequests {
+	if w := requete(h, "POST", "/api/installation", corpsInstallation("moi", mdpInstall), avecIP("198.51.100.7")); w.Code != http.StatusTooManyRequests || !s.enInstallation() {
 		t.Errorf("adresse bloquée : %d", w.Code)
 	}
 
 	cookie, _ := installerCompte(t, s, h)
-	if s.enInstallation() || s.codeInstallation != "" {
-		t.Error("le code doit être invalidé")
+	if s.enInstallation() {
+		t.Error("le compte doit exister")
 	}
 	if w := requete(h, "GET", "/api/infos", "", avecCookie(cookie)); w.Code != http.StatusOK {
 		t.Errorf("session après installation : %d", w.Code)
 	}
-	// Second POST : 409, même avec l'ancien code.
-	if w := requete(h, "POST", "/api/installation", corpsInstallation(code, "autre", mdpInstall), nil); w.Code != http.StatusConflict {
+	// Second POST : 409 (le compte existe déjà).
+	if w := requete(h, "POST", "/api/installation", corpsInstallation("autre", mdpInstall), nil); w.Code != http.StatusConflict {
 		t.Errorf("seconde installation : %d", w.Code)
 	}
 	// Historique des connexions : connexion enregistrée, échecs comptés.
@@ -297,7 +286,7 @@ func TestCompteApresRedemarrage(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if s2.enInstallation() || strings.Contains(journal2.String(), "Première installation") {
+	if s2.enInstallation() || strings.Contains(journal2.String(), "Aucun compte") {
 		t.Fatal("le compte doit persister")
 	}
 	if w := requete(h2, "GET", "/api/infos", "", avecCookie(cookie)); w.Code != http.StatusOK {
@@ -651,20 +640,5 @@ func TestRecuperationParEmail(t *testing.T) {
 	s.envoisEnCours.Wait()
 	if n := len(envois.liste()) - avant; n != 1 {
 		t.Errorf("envois supplémentaires : %d, attendu 1", n)
-	}
-}
-
-func TestCodeInstallationNouveauAChaqueDemarrage(t *testing.T) {
-	dir := t.TempDir()
-	s1, _, _, _, err := serveurSansCompte(t, dir, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	s2, _, _, _, err := serveurSansCompte(t, dir, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if s1.codeInstallation == s2.codeInstallation {
-		t.Error("nouveau code attendu à chaque démarrage")
 	}
 }

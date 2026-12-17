@@ -41,14 +41,11 @@ func TestCompteScelle(t *testing.T) {
 func TestCodesEtCles(t *testing.T) {
 	vus := map[string]bool{}
 	for range 200 {
-		c, err := GenererCodeInstallation()
+		c, err := groupesAleatoires()
 		if err != nil || len(c) != 9 || c[4] != '-' || strings.ContainsAny(c, "IOL01") || vus[c] {
-			t.Fatalf("code %q %v", c, err)
+			t.Fatalf("groupes %q %v", c, err)
 		}
 		vus[c] = true
-	}
-	if !CodeInstallationCorrect("abcd efgh", "ABCD-EFGH") || CodeInstallationCorrect("ABCD-EFGJ", "ABCD-EFGH") || CodeInstallationCorrect("", "") {
-		t.Error("comparaison du code")
 	}
 	cle, emp, err := GenererCleRecuperation()
 	if err != nil || len(cle) != 29 || strings.Contains(emp, cle) {

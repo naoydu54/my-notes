@@ -126,13 +126,9 @@ docker run -d --name notes \
 
 **3. Créer votre compte**
 
-Au premier lancement, le journal du conteneur affiche un **code d'installation** (`docker logs notes`, ou dans DSM : Container Manager → Conteneur → notes → Journal) :
+Au premier lancement, aucun compte n'existe (le journal du conteneur l'indique : « Aucun compte : ouvrez l'application pour le créer »). Ouvrez l'application : l'écran « Créer votre compte » demande l'identifiant et le mot de passe (12 caractères au moins, à confirmer) de votre choix, puis vous êtes connecté. L'application affiche ensuite une **clé de récupération**, une seule fois : notez-la en lieu sûr (gestionnaire de mots de passe ou papier) ; elle ne sert qu'à choisir un nouveau mot de passe si vous l'oubliez (voir [Mot de passe oublié](#mot-de-passe-oublié)). L'envoi d'e-mails de récupération peut être configuré ensuite (facultatif).
 
-```
-Première installation : ouvrez l'application et saisissez le code XXXX-XXXX …
-```
-
-Ouvrez l'application : l'écran « Créer votre compte » demande ce code, puis l'identifiant et le mot de passe (12 caractères au moins) de votre choix. Le code change à chaque redémarrage tant que le compte n'est pas créé, et ne sert qu'une fois. L'application affiche ensuite une **clé de récupération**, une seule fois : gardez-la en lieu sûr (voir [Mot de passe oublié](#mot-de-passe-oublié)).
+Tant que le compte n'existe pas, la première personne qui ouvre l'application le crée : créez-le juste après le premier lancement, **avant** de rendre l'application accessible depuis Internet.
 
 **4. Le rendre accessible en HTTPS**
 
@@ -161,12 +157,13 @@ Tous les réglages passent par des variables d'environnement, avec des valeurs p
 | Variable | Rôle | Défaut |
 |---|---|---|
 | `NOTES_ORIGINE_PUBLIQUE` | Adresse publique exacte (`https://…`) | *obligatoire* |
-| `NOTES_UTILISATEUR` | Identifiant de connexion, **avec** `NOTES_MOT_DE_PASSE_EMPREINTE`. Les deux absentes : compte créé depuis l'interface au premier lancement (code d'installation dans le journal) | facultatif |
+| `NOTES_UTILISATEUR` | Identifiant de connexion, **avec** `NOTES_MOT_DE_PASSE_EMPREINTE`. Les deux absentes : compte créé depuis l'interface au premier lancement (écran « Créer votre compte ») | facultatif |
 | `NOTES_MOT_DE_PASSE_EMPREINTE` | Empreinte argon2id (`docker run --rm -it notes-app hash-password` ; dans un `compose.yaml`, doubler chaque `$`), **avec** `NOTES_UTILISATEUR`. Définies, elles remplacent le compte créé dans l'interface | facultatif |
 | `NOTES_TOTP_SECRET` | Secret TOTP ; vide = désactivé | vide |
 | `NOTES_CLE_SECRETE` | Secret facultatif (32 caractères au moins, ex. `openssl rand -base64 48`) ajouté aux clés des sessions, partages, clés de connecteur IA et clés d'accès. Le définir ou le changer **déconnecte toutes les sessions et invalide tous les liens de partage, toutes les clés de connecteur et toutes les clés d'accès** (à enregistrer de nouveau) | vide |
 | `NOTES_PROXYS_CONFIANCE` | Proxys autorisés à fournir `X-Forwarded-For` (`aucun` pour n'en avoir aucun) | passerelle du conteneur |
 | `PUID`, `PGID` | Compte propriétaire des fichiers | déduit du dossier des notes |
+| `PGROUPES` | Groupes supplémentaires de ce compte (GID séparés par des virgules, ex. `100,101`) ; remplace la valeur par défaut | `PGID` et `101` (groupe « administrators » de Synology DSM, par qui les ACL des dossiers partagés accordent souvent l'écriture) |
 | `NOTES_SESSION_DUREE_MAX` | Durée maximale d'une session : nombre suivi de `d` (jours), `h` (heures) ou `m` (minutes), ex. `30d`, `12h`, `1d12h`. Ancien nom `NOTES_SESSION_MAX` accepté | `30d` |
 | `NOTES_SESSION_INACTIVITE` | Déconnexion après une période sans activité (même format, ex. `7d`) ; `0` = désactivée. Ne peut pas dépasser la durée maximale | `7d` |
 | `NOTES_SESSIONS_PERSISTANTES` | Rester connecté après un redémarrage | `1` |
@@ -184,7 +181,7 @@ Tous les réglages passent par des variables d'environnement, avec des valeurs p
 | `NOTES_SMTP_EXPEDITEUR` | Adresse de l'expéditeur | `NOTES_SMTP_UTILISATEUR` |
 | `NOTES_EMAIL_RECUPERATION` | Adresse qui reçoit les liens de récupération et les alertes (obligatoire avec `NOTES_SMTP_SERVEUR`) | vide |
 
-L'application crée un dossier caché `.notes-app/` dans le dossier des notes. Il contient les préférences partagées, l'historique des versions, le journal de la corbeille, les sessions, les partages et les clés du connecteur IA (empreintes seulement), l'historique des connexions (`connexions.json` : 50 dernières connexions, appareil, adresse IP masquée) les clés d'accès (`cles-acces.json` : clés publiques seulement, scellées par un HMAC) et, pour un compte créé depuis l'interface, le compte (`compte.json` : identifiant, empreinte argon2id du mot de passe, empreinte de la clé de récupération, réglage e-mail avec le mot de passe SMTP chiffré ; scellé par un HMAC, droits 0600). Un `compte.json` illisible ou modifié à la main empêche le démarrage (message explicite) : le serveur ne repasse jamais seul en mode installation.
+L'application crée un dossier caché `.notes-app/` dans le dossier des notes. Il contient les préférences partagées, l'historique des versions, le journal de la corbeille, les sessions, les partages et les clés du connecteur IA (empreintes seulement), l'historique des connexions (`connexions.json` : 50 dernières connexions, appareil, adresse IP masquée) les clés d'accès (`cles-acces.json` : clés publiques seulement, scellées par un HMAC) et, pour un compte créé depuis l'interface, le compte (`compte.json` : identifiant, empreinte argon2id du mot de passe, empreinte de la clé de récupération, réglage e-mail avec le mot de passe SMTP chiffré ; scellé par un HMAC, droits 0600). Un `compte.json` illisible ou modifié à la main empêche le démarrage (message explicite) : le serveur ne repasse jamais seul en mode installation. Au démarrage, le serveur vérifie aussi qu'il peut écrire dans le dossier des notes (il y crée `.notes-app/` et un fichier temporaire) ; sinon il refuse de démarrer et indique le compte et les groupes utilisés (`uid=… gid=… (groupes …)`) : donnez à ce compte les droits de lecture et d'écriture sur le dossier, ou indiquez `PUID`/`PGID`/`PGROUPES`.
 
 Une durée invalide (`NOTES_SESSION_DUREE_MAX`, `NOTES_SESSION_INACTIVITE`) empêche le démarrage avec un message explicite. La politique en vigueur est affichée (en lecture seule) dans **Réglages → Sécurité**.
 
@@ -202,7 +199,7 @@ Les dossiers techniques du NAS Synology (`@eaDir`, `#recycle`, `#snapshot`) sont
 - **Mettez à jour régulièrement les images de base** épinglées par empreinte dans le `Dockerfile` (`golang:1.27-alpine`, `node:24-alpine`, `distroless`) pour profiter des correctifs de sécurité : `docker pull golang:1.27-alpine`, puis `docker inspect --format '{{index .RepoDigests 0}}' golang:1.27-alpine` donne la nouvelle empreinte (`sha256:…`) à recopier dans les lignes `FROM`, et reconstruisez l'image.
 - **Activez la double authentification (TOTP)** si l'application est accessible depuis Internet.
 - **Définissez `NOTES_CLE_SECRETE`** : sans elle, quelqu'un qui connaît votre `compose.yaml` et peut écrire dans le dossier des notes pourrait fabriquer une session.
-- **Pouvoir écrire dans le dossier des notes équivaut à pouvoir prendre le compte** créé depuis l'interface : supprimer `.notes-app/compte.json` puis redémarrer le conteneur rouvre l'installation (avec un nouveau code, lisible seulement dans le journal du conteneur), comme c'était déjà le cas pour `sessions.json`. Avec `NOTES_CLE_SECRETE`, un `compte.json` fabriqué ou modifié est refusé, et le mot de passe SMTP enregistré est chiffré avec une clé qui en dépend (sans elle, ce chiffrement ne protège que d'une lecture distraite : la clé se déduit du fichier lui-même). Protégez l'accès en écriture au dossier partagé.
+- **Pouvoir écrire dans le dossier des notes équivaut à pouvoir prendre le compte** créé depuis l'interface : supprimer `.notes-app/compte.json` puis redémarrer le conteneur rouvre l'installation (le premier qui ouvre alors l'application crée le compte), comme c'était déjà le cas pour `sessions.json`. Avec `NOTES_CLE_SECRETE`, un `compte.json` fabriqué ou modifié est refusé, et le mot de passe SMTP enregistré est chiffré avec une clé qui en dépend (sans elle, ce chiffrement ne protège que d'une lecture distraite : la clé se déduit du fichier lui-même). Protégez l'accès en écriture au dossier partagé.
 - **Une clé de connecteur IA en lecture lit tout le coffre** (la restriction à un dossier ne vaut que pour l'écriture) : ne la confiez qu'à un assistant à qui vous confiez toutes vos notes.
 
 ## Sécurité du compte (Réglages → Sécurité)
@@ -219,7 +216,7 @@ Pour un compte créé depuis l'interface (sans `NOTES_UTILISATEUR` ni `NOTES_MOT
 - **Clé de récupération** : donnée à la création du compte, une seule fois (bouton Copier, puis « J'ai noté ma clé ») ; seule son empreinte est enregistrée. Sur l'écran de connexion, « Mot de passe oublié ? » → clé + nouveau mot de passe : le mot de passe est changé, **tous les appareils sont déconnectés**, la clé utilisée cesse de fonctionner et une nouvelle est affichée. On peut en créer une nouvelle à tout moment dans Réglages → Sécurité (mot de passe redemandé).
 - **Lien par e-mail (facultatif)** : si un serveur d'e-mail est configuré (Réglages → Sécurité → « E-mail de récupération », proposé aussi à la création du compte, ou variables `NOTES_SMTP_*`), « Mot de passe oublié ? » → « Recevoir un lien par e-mail » envoie un lien **à usage unique, valable 15 minutes** (3 envois par heure au plus ; la réponse est la même que l'e-mail soit configuré ou non). Le lien est construit avec `NOTES_ORIGINE_PUBLIQUE`. Un bouton « Envoyer un e-mail de test » vérifie le réglage et affiche l'erreur du serveur d'e-mail s'il y en a une. Pour Gmail ou Outlook, utilisez un mot de passe d'application.
 - **Alertes** : si l'e-mail est configuré, un message prévient quand le mot de passe ou la clé de récupération change.
-- Les tentatives (code d'installation, clé de récupération, lien) sont comptées par la même limitation que la connexion et apparaissent dans les connexions récentes.
+- Les tentatives (clé de récupération, lien) sont comptées par la même limitation que la connexion et apparaissent dans les connexions récentes.
 
 Pour un compte défini par `NOTES_UTILISATEUR` et `NOTES_MOT_DE_PASSE_EMPREINTE`, le mot de passe se change dans la configuration (nouvelle empreinte avec `hash-password`, puis redémarrage) ; la récupération depuis l'interface n'est pas proposée.
 

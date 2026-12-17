@@ -27,11 +27,9 @@ type Serveur struct {
 	cfg     config.Config
 	journal *slog.Logger
 	totp    *auth.TOTP // nil si désactivé
-	// compte : compte actif (nil pendant l'installation) ; codeInstallation :
-	// code attendu tant que le compte n'existe pas. Sous compteMu.
-	compteMu         sync.RWMutex
-	compte           *compteActif
-	codeInstallation string
+	// compte : compte actif (nil pendant l'installation). Sous compteMu.
+	compteMu sync.RWMutex
+	compte   *compteActif
 	// installation sérialise la création du compte et les changements de
 	// mot de passe.
 	installation sync.Mutex

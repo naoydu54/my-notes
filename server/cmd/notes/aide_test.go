@@ -57,8 +57,14 @@ func TestAideValeursParDefaut(t *testing.T) {
 	if b := bloc("NOTES_ORIGINE_PUBLIQUE"); !strings.Contains(b, "obligatoire") {
 		t.Errorf("NOTES_ORIGINE_PUBLIQUE reste obligatoire : %q", b)
 	}
-	if !strings.Contains(aide, "code d'installation") {
-		t.Error("l'aide doit expliquer le code d'installation")
+	// Plus de code d'installation : compte créé directement dans l'interface.
+	if strings.Contains(aide, "code d'installation") || !strings.Contains(aide, "Aucun compte : ouvrez l'application pour le créer") {
+		t.Error("l'aide doit expliquer la création du compte sans code d'installation")
+	}
+	for _, v := range []string{"PUID", "PGID", "PGROUPES"} {
+		if !strings.Contains(aide, v) {
+			t.Errorf("%s absent de l'aide", v)
+		}
 	}
 	delete(env, "NOTES_UTILISATEUR")
 	delete(env, "NOTES_MOT_DE_PASSE_EMPREINTE")

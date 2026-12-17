@@ -1,6 +1,6 @@
 # Container Manager (Synology) : Projet > Créer > coller ce fichier.
-# Remplir la ligne marquée ◀ et mettre vos notes dans le dossier « notes », puis lancer : le compte se crée dans
-# l'application avec le code affiché dans le Journal du conteneur.
+# Remplir la ligne marquée ◀ et mettre vos notes dans le dossier « notes », puis lancer : ouvrez aussitôt
+# l'application pour créer votre compte (identifiant et mot de passe).
 # Autres réglages : voir LISEZMOI.md.
 
 services:

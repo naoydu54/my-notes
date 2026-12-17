@@ -34,19 +34,20 @@ describe('Compte', () => {
     document.body.appendChild(conteneur)
     let fin: unknown = null
     act(() => createRoot(conteneur).render(<PremiereInstallation totp={false} onTermine={(r) => (fin = r)} />))
-    expect(conteneur.textContent).toContain('Container Manager')
+    // Ni code d'installation ni texte propre à un NAS : identifiant + mot de passe + confirmation.
+    expect(conteneur.textContent).not.toMatch(/Container Manager|DSM|code d'installation/i)
     const champs = [...conteneur.querySelectorAll('input')]
-    saisir(champs[0]!, 'abcd-efgh')
-    saisir(champs[1]!, 'moi')
-    saisir(champs[2]!, 'phrase de passe solide')
-    saisir(champs[3]!, 'phrase de passe autre')
+    expect(champs).toHaveLength(3)
+    saisir(champs[0]!, 'moi')
+    saisir(champs[1]!, 'phrase de passe solide')
+    saisir(champs[2]!, 'phrase de passe autre')
     act(() => conteneur.querySelector('form')!.requestSubmit())
     expect(conteneur.textContent).toContain('différents')
     expect(appels).toHaveLength(0)
-    saisir(champs[3]!, 'phrase de passe solide')
+    saisir(champs[2]!, 'phrase de passe solide')
     act(() => conteneur.querySelector('form')!.requestSubmit())
     await attendre()
-    expect(appels[0]).toEqual({ url: '/api/installation', corps: { code: 'abcd-efgh', identifiant: 'moi', motDePasse: 'phrase de passe solide' } })
+    expect(appels[0]).toEqual({ url: '/api/installation', corps: { identifiant: 'moi', motDePasse: 'phrase de passe solide' } })
     // Clé affichée ; « Continuer » attend la case « J'ai noté ma clé ».
     expect((conteneur.querySelector('.cle-recuperation input:not([type])') as HTMLInputElement).value).toBe('ABCD-EFGH-JKMN-PQRS-TUVW-XYZ2')
     const continuer = [...conteneur.querySelectorAll('button')].find((b) => b.textContent === 'Continuer')!

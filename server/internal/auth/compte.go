@@ -30,8 +30,8 @@ import (
 // Limite assumée : sans NOTES_CLE_SECRETE, le sceau ne protège que contre
 // une altération accidentelle. Pouvoir écrire dans le dossier des notes
 // équivaut alors à pouvoir prendre le compte (supprimer compte.json puis
-// redémarrer rend l'installation de nouveau possible, avec le code affiché
-// dans le journal), comme c'était déjà le cas pour sessions.json. Avec
+// redémarrer rend l'installation de nouveau possible : le premier qui ouvre
+// alors l'application crée le compte), comme c'était déjà le cas pour sessions.json. Avec
 // NOTES_CLE_SECRETE, un compte.json fabriqué ou modifié est refusé.
 
 // LongueurMinMotDePasse : longueur minimale d'un mot de passe choisi dans
@@ -54,7 +54,7 @@ var (
 	// NOTES_CLE_SECRETE changée depuis sa création.
 	ErrCompteAltere = errors.New("le fichier du compte (.notes-app/compte.json) est illisible ou a été modifié " +
 		"(ou NOTES_CLE_SECRETE a changé depuis sa création) : démarrage refusé. Restaurez-le depuis une sauvegarde, " +
-		"remettez l'ancienne NOTES_CLE_SECRETE, ou supprimez-le pour recréer le compte avec un nouveau code d'installation")
+		"remettez l'ancienne NOTES_CLE_SECRETE, ou supprimez-le pour recréer le compte depuis l'application")
 )
 
 // Compte : identifiant, empreinte argon2id du mot de passe et graine des clés
@@ -206,14 +206,14 @@ func ValiderNouveauMotDePasse(mdp string) error {
 	return nil
 }
 
-// --- Code d'installation ------------------------------------------------------------------
+// --- Clé de récupération ------------------------------------------------------------------
 
 // alphabetCode : lettres et chiffres sans ambiguïté à la lecture (ni I, L, O,
-// 0, 1). 8 caractères : environ 40 bits, avec le limiteur de tentatives.
+// 0, 1).
 const alphabetCode = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"
 
-// GenererCodeInstallation renvoie un code aléatoire au format XXXX-XXXX.
-func GenererCodeInstallation() (string, error) {
+// groupesAleatoires renvoie deux groupes aléatoires au format XXXX-XXXX.
+func groupesAleatoires() (string, error) {
 	var b strings.Builder
 	limite := byte(256 - 256%len(alphabetCode)) // tirage sans biais
 	tampon := make([]byte, 16)
@@ -246,26 +246,12 @@ func normaliserCode(c string) string {
 	}, c)
 }
 
-// CodeInstallationCorrect compare un code saisi au code attendu, en temps
-// constant (empreintes de même longueur) ; tirets, espaces et casse ignorés.
-// Un code attendu vide n'est jamais correct.
-func CodeInstallationCorrect(saisi, attendu string) bool {
-	if attendu == "" || len(saisi) > 64 {
-		return false
-	}
-	a := sha256.Sum256([]byte(normaliserCode(saisi)))
-	b := sha256.Sum256([]byte(normaliserCode(attendu)))
-	return subtle.ConstantTimeCompare(a[:], b[:]) == 1
-}
-
-// --- Clé de récupération ------------------------------------------------------------------
-
 // GenererCleRecuperation renvoie une clé aléatoire (6 groupes de 4
 // caractères sans ambiguïté, environ 119 bits) et son empreinte.
 func GenererCleRecuperation() (cle, empreinte string, err error) {
 	var b strings.Builder
 	for i := range 3 {
-		groupe, err := GenererCodeInstallation() // XXXX-XXXX
+		groupe, err := groupesAleatoires() // XXXX-XXXX
 		if err != nil {
 			return "", "", err
 		}

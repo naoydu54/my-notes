@@ -19,9 +19,9 @@ import (
 // Compte de l'application : défini par les variables d'environnement
 // (NOTES_UTILISATEUR + NOTES_MOT_DE_PASSE_EMPREINTE) ou, sinon, enregistré
 // dans .notes-app/compte.json, créé depuis l'interface à la première
-// installation avec un code affiché dans le journal.
+// installation (écran « Créer votre compte » : identifiant et mot de passe).
 //
-//	POST /api/installation           {"code", "identifiant", "motDePasse"} → comme /api/connexion
+//	POST /api/installation           {"identifiant", "motDePasse"} → comme /api/connexion
 //	POST /api/compte/mot-de-passe    {"ancien", "code"?, "nouveau"} → {"ok", "autresDeconnectes"} (session requise)
 //
 // Clés dérivées (sessions, partages, connecteurs, clés d'accès) :
@@ -77,8 +77,9 @@ func (s *Serveur) cleDerivee(c *compteActif, libelle string, secrets bool) []byt
 }
 
 // chargerCompte détermine le compte au démarrage. Compte par variables :
-// celui-ci. Sinon compte.json ; absent : mode installation (code généré et
-// écrit dans le journal) ; illisible ou altéré : erreur (démarrage refusé).
+// celui-ci. Sinon compte.json ; absent : mode installation (le premier qui
+// ouvre l'application crée le compte) ; illisible ou altéré : erreur
+// (démarrage refusé).
 func (s *Serveur) chargerCompte() error {
 	if s.cfg.CompteParEnvironnement() {
 		emp, err := auth.LireEmpreinte(s.cfg.EmpreinteMotDePasse)
@@ -96,18 +97,7 @@ func (s *Serveur) chargerCompte() error {
 		return fmt.Errorf("lecture du compte (.notes-app/compte.json) impossible : %w", err)
 	}
 	if c == nil {
-		code, err := auth.GenererCodeInstallation()
-		if err != nil {
-			return err
-		}
-		s.compteMu.Lock()
-		s.codeInstallation = code
-		s.compteMu.Unlock()
-		// Seul secret volontairement écrit dans le journal : il ne sert
-		// qu'une fois, jusqu'à la création du compte, et change à chaque
-		// démarrage.
-		s.journal.Warn("Première installation : ouvrez l'application et saisissez le code " + code +
-			" pour créer votre compte (nouveau code à chaque démarrage tant que le compte n'est pas créé)")
+		s.journal.Warn("Aucun compte : ouvrez l'application pour le créer")
 		return nil
 	}
 	emp, err := auth.LireEmpreinte(c.Empreinte)
@@ -145,7 +135,6 @@ func (s *Serveur) activerCompte(c *compteActif) {
 	}
 	s.compteMu.Lock()
 	s.compte = c
-	s.codeInstallation = ""
 	s.compteMu.Unlock()
 }
 
@@ -190,13 +179,14 @@ func (s *Serveur) calculerEmpreinte(ctx context.Context, motDePasse string) (str
 }
 
 type demandeInstallation struct {
-	Code        string `json:"code"`
 	Identifiant string `json:"identifiant"`
 	MotDePasse  string `json:"motDePasse"`
 }
 
-// installer : POST /api/installation. Crée le compte avec le code
-// d'installation, puis ouvre une session (comme une connexion).
+// installer : POST /api/installation. Crée le compte (identifiant, mot de
+// passe), puis ouvre une session (comme une connexion). Seulement tant
+// qu'aucun compte n'existe (409 ensuite) ; Origin vérifiée et tentatives
+// limitées comme pour la connexion.
 func (s *Serveur) installer(w http.ResponseWriter, r *http.Request) {
 	if s.cfg.CompteParEnvironnement() {
 		erreurJSON(w, r, http.StatusConflict, "Le compte est défini par la configuration du serveur.")
@@ -235,18 +225,11 @@ func (s *Serveur) installer(w http.ResponseWriter, r *http.Request) {
 	s.installation.Lock()
 	defer s.installation.Unlock()
 	s.compteMu.RLock()
-	existe, attendu := s.compte != nil, s.codeInstallation
+	existe := s.compte != nil
 	s.compteMu.RUnlock()
 	if existe {
 		s.limiteur.Annuler(cle)
 		erreurJSON(w, r, http.StatusConflict, "Le compte existe déjà.")
-		return
-	}
-	if !auth.CodeInstallationCorrect(d.Code, attendu) {
-		s.limiteur.Echec(cle)
-		s.connexions.Echec(auth.MasquerIP(ip))
-		s.journal.Warn("code d'installation incorrect", "ip", ip)
-		erreurJSON(w, r, http.StatusForbidden, "Code d'installation incorrect.")
 		return
 	}
 	empreinte, err := s.calculerEmpreinte(r.Context(), d.MotDePasse)
