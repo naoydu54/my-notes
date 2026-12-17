@@ -3,7 +3,7 @@
 
 services:
   notes:
-    image: ghcr.io/COMPTE/notes-app:latest
+    image: ghcr.io/naoydu54/notes-app:latest
     container_name: notes
     restart: unless-stopped
     ports:
