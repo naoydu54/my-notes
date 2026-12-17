@@ -4,7 +4,7 @@ import { markdown, markdownLanguage } from '@codemirror/lang-markdown'
 import { indentUnit, syntaxHighlighting, syntaxTree } from '@codemirror/language'
 import { languages } from '@codemirror/language-data'
 import { highlightSelectionMatches, search, searchKeymap } from '@codemirror/search'
-import { Compartment, EditorState, Prec } from '@codemirror/state'
+import { Annotation, Compartment, EditorState, Prec, Transaction } from '@codemirror/state'
 import { drawSelection, EditorView, keymap, placeholder } from '@codemirror/view'
 import { classHighlighter } from '@lezer/highlight'
 import { useEffect, useRef, type RefObject } from 'react'
@@ -30,6 +30,10 @@ import { estSombre } from '../apparence'
 import { themeEditeur } from './theme'
 import { surChangementLangue, t as tr } from '../i18n'
 import { phrasesCodeMirror } from './phrases'
+import { peutPrendreFocus } from '../focus'
+
+/** Transaction qui installe le texte relu sur le disque (pas une frappe : rien à enregistrer). */
+const rechargementDisque = Annotation.define<boolean>()
 
 /** Textes de l'éditeur qui suivent la langue de l'interface (recherche, texte d'invite). */
 const extensionsLangue = () => [
@@ -47,8 +51,8 @@ export interface ActionsEditeurCompletes extends ActionsEditeur {
    * un avis, sans interrompre les autres envois).
    */
   televerserFichiers: (fichiers: File[]) => Promise<string[]>
-  /** Ouvre la cible d'un lien. */
-  ouvrirLien: (lien: LienActive) => void
+  /** Ouvre la cible d'un lien (`nouvelOnglet` : clic molette, onglet de l'application). */
+  ouvrirLien: (lien: LienActive, nouvelOnglet?: boolean) => void
 }
 
 interface Props {
@@ -68,7 +72,19 @@ interface Props {
   onPosition?: (p: PositionEditeur) => void
   /** Vrai à l'ouverture d'une note qu'on vient de créer : le curseur y est placé pour écrire tout de suite. */
   focusInitial?: boolean
+  /**
+   * Mode source (« Markdown ») : texte brut, sans aperçu en direct (marques **, #,
+   * liens visibles ; pas d'images, tableaux, encadrés ni dessins), police à chasse
+   * fixe. Change à chaud, sans recréer l'éditeur ni toucher au texte.
+   */
+  source?: boolean
 }
+
+/** Mode source : police à chasse fixe (le reste vient de l'absence de l'aperçu). */
+const themeSource = [
+  EditorView.editorAttributes.of({ class: 'cm-mode-source' }),
+  EditorView.theme({ '.cm-content': { fontFamily: 'var(--mono)', fontSize: '15px' } }),
+]
 
 /** Curseur et défilement de l'éditeur (positions dans le texte, robustes aux hauteurs estimées). */
 export interface PositionEditeur {
@@ -85,6 +101,27 @@ export interface ControleEditeur {
   position: () => PositionEditeur
   /** Texte actuellement dans l'éditeur. */
   texte: () => string
+  /**
+   * Remplace le texte par celui relu sur le disque, dans le même éditeur (pas de
+   * remontage : le focus, la complétion ouverte et le curseur sont gardés ; seule
+   * la partie qui diffère est remplacée). Hors historique d'annulation.
+   */
+  remplacer: (texte: string) => void
+  /** Vrai pendant une composition (IME, dictée, accents morts) : ne rien remplacer. */
+  compositionEnCours: () => boolean
+  /** Vue CodeMirror (insertion d'un lien après une opération asynchrone). */
+  vue: EditorView
+}
+
+/** Plus petite modification qui transforme `ancien` en `nouveau` (début et fin communs gardés). */
+export function differenceMinimale(ancien: string, nouveau: string): { from: number; to: number; insert: string } | null {
+  if (ancien === nouveau) return null
+  const min = Math.min(ancien.length, nouveau.length)
+  let debut = 0
+  while (debut < min && ancien.charCodeAt(debut) === nouveau.charCodeAt(debut)) debut++
+  let fin = 0
+  while (fin < min - debut && ancien.charCodeAt(ancien.length - 1 - fin) === nouveau.charCodeAt(nouveau.length - 1 - fin)) fin++
+  return { from: debut, to: ancien.length - fin, insert: nouveau.slice(debut, nouveau.length - fin) }
 }
 
 /** Position actuelle d'une vue : curseur, et début de la ligne visible en haut de l'éditeur. */
@@ -168,8 +205,12 @@ const APPUI_LONG_MS = 550
  * styles passent par des feuilles construites (aucune balise <style>, CSP stricte).
  * Le texte transmis à `onModifie` est exactement le contenu du document.
  */
-export function Editeur({ texteInitial, onModifie, actions, fichiers, etiquette, chemin, controle, positionInitiale, onPosition, focusInitial }: Props) {
+export function Editeur({ texteInitial, onModifie, actions, fichiers, etiquette, chemin, controle, positionInitiale, onPosition, focusInitial, source = false }: Props) {
   const hote = useRef<HTMLDivElement>(null)
+  /** Bascule aperçu / source à chaud (voir l'effet plus bas). */
+  const bascule = useRef<((source: boolean) => void) | null>(null)
+  const sourceRef = useRef(source)
+  sourceRef.current = source
   const rappels = useRef({ onModifie, actions, fichiers, onPosition })
   rappels.current = { onModifie, actions, fichiers, onPosition }
 
@@ -187,6 +228,17 @@ export function Editeur({ texteInitial, onModifie, actions, fichiers, etiquette,
         : servicesReels(chemin, (interieur) => actionsCourantes().ouvrirLien({ genre: 'wiki', interieur }))
 
     let detruit = false
+    /**
+     * Fichiers envoyés alors que cet éditeur a été fermé entre-temps : leurs liens
+     * vont dans l'éditeur qui affiche maintenant la note (même panneau), sinon un
+     * avis donne le texte du lien. Jamais d'insertion silencieusement perdue.
+     */
+    const insererApresFermeture = (liens: string[]) => {
+      if (liens.length === 0) return
+      const autre = actionsCourantes().vueCourante?.()
+      if (autre && autre.dom.isConnected) insererA(autre, liens, autre.state.selection.main.head)
+      else actionsCourantes().avis(tr('editeur.lienNonInsere', { liens: liens.map((l) => `![[${l}]]`).join(' ') }))
+    }
     /** Envoie les fichiers acceptés, puis insère leurs liens à la position réservée. */
     const envoyer = (view: EditorView, fichiers: File[], pos: number) => {
       const { acceptes, ignores } = trierFichiersColles(fichiers)
@@ -203,6 +255,7 @@ export function Editeur({ texteInitial, onModifie, actions, fichiers, etiquette,
         .televerserFichiers(acceptes)
         .then((liens) => {
           if (!detruit) insererA(view, liens, reserve.position())
+          else insererApresFermeture(liens)
         })
         .catch((err: unknown) => actionsCourantes().avis(err instanceof Error ? err.message : String(err)))
         .finally(() => {
@@ -219,6 +272,22 @@ export function Editeur({ texteInitial, onModifie, actions, fichiers, etiquette,
     }
 
     const langue = new Compartment()
+    const apercu = new Compartment()
+    /** Extensions de l'aperçu en direct (décorations et widgets ; jamais le texte). */
+    const extensionsApercu = (src: boolean) =>
+      src
+        ? themeSource
+        : [
+            apercuEnDirect,
+            commentairesEditeur(),
+            encadresRepliesEditeur(),
+            blocsApercu(services),
+            liensAbsents(),
+            tableauxEditeur({
+              avis: (m) => actionsCourantes().avis(m),
+              ouvrir: (interieur) => actionsCourantes().ouvrirLien({ genre: 'wiki', interieur }),
+            }),
+          ]
     const vue = new EditorView({
       root: ombre,
       parent,
@@ -234,17 +303,9 @@ export function Editeur({ texteInitial, onModifie, actions, fichiers, etiquette,
           Prec.high(keymap.of([{ key: 'Enter', run: commandeSuiteListe }])),
           markdown({ base: markdownLanguage, codeLanguages: languages }),
           syntaxHighlighting(classHighlighter),
-          apercuEnDirect,
-          commentairesEditeur(),
-          encadresRepliesEditeur(),
+          apercu.of(extensionsApercu(sourceRef.current)),
           indentationCode(),
           marquesEnvoi,
-          blocsApercu(services),
-          liensAbsents(),
-          tableauxEditeur({
-            avis: (m) => actionsCourantes().avis(m),
-            ouvrir: (interieur) => actionsCourantes().ouvrirLien({ genre: 'wiki', interieur }),
-          }),
           // Entrée sur une ligne « > » vide : sortie de la citation (avant la suite des listes).
           Prec.highest(keymap.of([{ key: 'Enter', run: commandeSortirCitation }])),
           search({ top: true }),
@@ -261,6 +322,17 @@ export function Editeur({ texteInitial, onModifie, actions, fichiers, etiquette,
             // Pas d'ouverture sur la touche Entrée seule si rien n'est tapé : comportement par défaut.
           }),
           keymap.of([
+            {
+              // Ctrl/Cmd + Maj + E : texte enrichi sur la sélection (aussi par le menu « / »).
+              key: 'Mod-Shift-e',
+              run: (v) => {
+                const a = actionsCourantes()
+                if (!a.texteRiche) return false
+                const s = v.state.selection.main
+                a.texteRiche(v, s.from, s.to)
+                return true
+              },
+            },
             ...closeBracketsKeymap,
             ...completionKeymap,
             ...searchKeymap,
@@ -277,7 +349,9 @@ export function Editeur({ texteInitial, onModifie, actions, fichiers, etiquette,
             autocorrect: 'on',
           }),
           EditorView.updateListener.of((u) => {
-            if (u.docChanged) rappels.current.onModifie(u.state.doc.toString())
+            // Texte relu sur le disque : déjà enregistré, ce n'est pas une frappe.
+            if (u.docChanged && !u.transactions.every((tr) => !tr.docChanged || tr.annotation(rechargementDisque)))
+              rappels.current.onModifie(u.state.doc.toString())
             if ((u.selectionSet || u.docChanged) && rappels.current.onPosition) rappels.current.onPosition(lirePosition(u.view))
           }),
           EditorView.domEventHandlers({
@@ -289,6 +363,16 @@ export function Editeur({ texteInitial, onModifie, actions, fichiers, etiquette,
                 if (chg) view.dispatch({ changes: chg, userEvent: 'input' })
                 e.preventDefault()
                 return true
+              }
+              if (e.button === 1) {
+                // Clic molette sur un lien : nouvel onglet (et pas de collage de la sélection).
+                const pos = view.posAtCoords({ x: e.clientX, y: e.clientY })
+                const lien = pos === null ? null : lienEn(view, pos)
+                if (lien) {
+                  e.preventDefault()
+                  actionsCourantes().ouvrirLien(lien, true)
+                  return true
+                }
               }
               if (e.button === 0 && (e.ctrlKey || e.metaKey)) {
                 const pos = view.posAtCoords({ x: e.clientX, y: e.clientY })
@@ -365,6 +449,16 @@ export function Editeur({ texteInitial, onModifie, actions, fichiers, etiquette,
         },
         position: () => lirePosition(vue),
         texte: () => vue.state.doc.toString(),
+        remplacer: (texte) => {
+          const chg = differenceMinimale(vue.state.doc.toString(), texte)
+          if (!chg) return
+          vue.dispatch({
+            changes: chg,
+            annotations: [rechargementDisque.of(true), Transaction.addToHistory.of(false)],
+          })
+        },
+        compositionEnCours: () => vue.composing || vue.compositionStarted,
+        vue,
       }
     }
     if (positionInitiale) {
@@ -404,13 +498,18 @@ export function Editeur({ texteInitial, onModifie, actions, fichiers, etiquette,
     if (focusInitial) {
       // Nouvelle note (éventuellement créée d'un modèle) : curseur à la fin du
       // texte, pour ne pas écrire devant le titre du modèle.
-      if (!positionInitiale) vue.dispatch({ selection: { anchor: vue.state.doc.length }, scrollIntoView: true })
-      vue.focus()
+      // Jamais au détriment d'un champ où l'on écrit ailleurs (autre panneau, recherche…).
+      if (peutPrendreFocus(vue.contentDOM)) {
+        if (!positionInitiale) vue.dispatch({ selection: { anchor: vue.state.doc.length }, scrollIntoView: true })
+        vue.focus()
+      }
     }
+    bascule.current = (src) => vue.dispatch({ effects: apercu.reconfigure(extensionsApercu(src)) })
     // Changement de langue à chaud : textes de l'éditeur mis à jour sans le recréer.
     const desabonner = surChangementLangue(() => vue.dispatch({ effects: langue.reconfigure(extensionsLangue()) }))
     return () => {
       desabonner()
+      bascule.current = null
       detruit = true
       if (controle) controle.current = null
       annulerAppui()
@@ -420,6 +519,14 @@ export function Editeur({ texteInitial, onModifie, actions, fichiers, etiquette,
     // L'éditeur est créé une seule fois par note (la clé du composant change avec la note).
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
+
+  // Mode source changé : seules les décorations changent (aucune transaction de texte).
+  const sourceAppliquee = useRef(source)
+  useEffect(() => {
+    if (sourceAppliquee.current === source) return
+    sourceAppliquee.current = source
+    bascule.current?.(source)
+  }, [source])
 
   return <div className="editeur-cm" ref={hote} />
 }

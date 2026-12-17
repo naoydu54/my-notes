@@ -30,6 +30,7 @@ export type IdCommande =
   | 'image'
   | 'photo'
   | 'drawio'
+  | 'texteRiche'
 
 export interface Commande {
   id: IdCommande
@@ -61,6 +62,7 @@ export const COMMANDES: readonly Commande[] = [
   { id: 'image', libelle: 'commande.image', motsCles: 'commande.motsClesImage' },
   { id: 'photo', libelle: 'commande.photo', tactile: true },
   { id: 'drawio', libelle: 'commande.drawio', motsCles: 'commande.motsClesDrawio' },
+  { id: 'texteRiche', libelle: 'commande.texteRiche', motsCles: 'commande.motsClesTexteRiche' },
 ]
 
 const PREFIXES: Partial<Record<IdCommande, string>> = {
@@ -138,6 +140,16 @@ export interface ActionsEditeur {
   prendrePhoto: () => Promise<string[]>
   /** Message d'information ou d'erreur. */
   avis: (message: string) => void
+  /**
+   * Éditeur qui affiche actuellement la note (il remplace celui d'où l'action est
+   * partie si ce dernier a été fermé entre-temps, ex. rechargement complet).
+   */
+  vueCourante?: () => EditorView | null
+  /**
+   * Ouvre l'éditeur de texte enrichi : son contenu remplacera `[from, to)`
+   * (texte sélectionné, pré-rempli) ou s'insérera à `from` si `from === to`.
+   */
+  texteRiche?: (view: EditorView, from: number, to: number) => void
 }
 
 /** Insère `![[x]]` (un par ligne) à la position courante. */
@@ -217,6 +229,10 @@ export function sourceCommandes(actions: () => ActionsEditeur, tactile: () => bo
         }
         view.dispatch({ changes: { from: debut, to }, selection: { anchor: debut }, userEvent: 'input.complete' })
         const a = actions()
+        if (c.id === 'texteRiche') {
+          a.texteRiche?.(view, debut, debut)
+          return
+        }
         const tache =
           c.id === 'dessin'
             ? a.nouveauDessin().then((l) => (l ? [l] : []))
@@ -226,7 +242,14 @@ export function sourceCommandes(actions: () => ActionsEditeur, tactile: () => bo
                 ? a.prendrePhoto()
                 : a.choisirImages()
         tache
-          .then((liens) => insererIntegrations(view, liens))
+          .then((liens) => {
+            if (liens.length === 0) return
+            // Éditeur fermé pendant l'opération : dispatch sur une vue détruite = texte perdu sans bruit.
+            if (view.dom.isConnected) return insererIntegrations(view, liens)
+            const autre = actions().vueCourante?.()
+            if (autre && autre.dom.isConnected) insererIntegrations(autre, liens)
+            else a.avis(tr('editeur.lienNonInsere', { liens: liens.map((l) => `![[${l}]]`).join(' ') }))
+          })
           .catch((e: unknown) => a.avis(e instanceof Error ? e.message : String(e)))
       },
     }))

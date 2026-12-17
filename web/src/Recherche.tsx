@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { Icone } from './icones'
 import { listerEtiquettes, rechercher, type Etiquette, type ResultatRecherche } from './api'
 import { estMarkdown, parentDe, sansExtensionMd } from './chemins'
 import {
@@ -16,7 +17,8 @@ import {
 import { formaterDate, useLangue, useT } from './i18n'
 
 interface Props {
-  onOuvrir: (chemin: string) => void
+  /** `nouvelOnglet` : Ctrl/Cmd + clic ou clic molette sur un résultat. */
+  onOuvrir: (chemin: string, nouvelOnglet?: boolean) => void
   /** Dossiers existants (sans la racine), pour le filtre « Dans le dossier ». */
   dossiers: readonly string[]
 }
@@ -157,7 +159,7 @@ export function Recherche({ onOuvrir, dossiers }: Props) {
           className={`secondaire bouton-filtres${actifs.length > 0 ? ' actif' : ''}`}
           aria-expanded={panneau && visible}
           aria-controls="panneau-filtres"
-          title={t('recherche.filtres')}
+          data-infobulle={t('recherche.filtres')}
           aria-label={actifs.length > 0 ? t('recherche.filtresActifsNombre', { n: actifs.length }) : t('recherche.filtres')}
           onClick={() => {
             const ouvrir = !(panneau && visible)
@@ -165,7 +167,7 @@ export function Recherche({ onOuvrir, dossiers }: Props) {
             setVisible(true)
           }}
         >
-          <span aria-hidden="true">⚲</span>
+          <Icone nom="filtres" />
           {actifs.length > 0 && <span className="nombre-filtres">{actifs.length}</span>}
         </button>
       </div>
@@ -224,7 +226,7 @@ export function Recherche({ onOuvrir, dossiers }: Props) {
                     aria-label={t('recherche.retirerFiltre', { filtre: a.libelle })}
                     onClick={() => setFiltres((f) => effacerFiltre(f, a.cle))}
                   >
-                    {a.libelle} <span aria-hidden="true">✕</span>
+                    {a.libelle} <Icone nom="fermer" taille={14} />
                   </button>
                 ))}
                 {actifs.length > 1 && (
@@ -266,9 +268,17 @@ export function Recherche({ onOuvrir, dossiers }: Props) {
                     <button
                       type="button"
                       className="resultat"
-                      onClick={() => {
+                      onClick={(e) => {
                         fermer()
-                        onOuvrir(r.chemin)
+                        onOuvrir(r.chemin, e.ctrlKey || e.metaKey)
+                      }}
+                      onMouseDown={(e) => {
+                        if (e.button === 1) e.preventDefault()
+                      }}
+                      onAuxClick={(e) => {
+                        if (e.button !== 1) return
+                        fermer()
+                        onOuvrir(r.chemin, true)
                       }}
                     >
                       <span className="nom-resultat">{estMarkdown(r.chemin) ? sansExtensionMd(r.nom) : r.nom}</span>

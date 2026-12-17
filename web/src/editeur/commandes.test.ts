@@ -53,7 +53,7 @@ describe('menu « / » : insertion de chaque entrée', () => {
   it('contient toutes les entrées prévues, toutes disponibles', () => {
     expect(COMMANDES.map((c) => c.id)).toEqual([
       'titre1', 'titre2', 'titre3', 'puce', 'numero', 'case', 'citation', 'code', 'tableau', 'separateur', 'lien',
-      'dessin', 'image', 'photo', 'drawio',
+      'dessin', 'image', 'photo', 'drawio', 'texteRiche',
     ])
     expect(COMMANDES.find((c) => c.id === 'drawio')?.bientot).toBeFalsy()
     expect(COMMANDES.filter((c) => c.bientot)).toHaveLength(0)

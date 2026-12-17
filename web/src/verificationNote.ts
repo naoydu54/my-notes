@@ -23,6 +23,8 @@ export interface EtatVerification {
   saisieRecente: boolean
   /** Déjà en conflit (bandeau affiché). */
   conflit: boolean
+  /** Composition en cours dans l'éditeur (IME, dictée, accent mort) : texte pas encore définitif. */
+  composition?: boolean
 }
 
 /** Que faire après une vérification ? */
@@ -30,7 +32,7 @@ export function deciderVerification(e: EtatVerification): DecisionVerification {
   if (e.conflit || e.versionDisque === e.versionConnue) return 'rien'
   if (e.occupe) return 'attendre'
   if (e.nonEnregistre) return 'conflit'
-  if (e.saisieRecente) return 'attendre'
+  if (e.saisieRecente || e.composition) return 'attendre'
   return 'recharger'
 }
 

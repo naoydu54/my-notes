@@ -13,7 +13,7 @@ Built for a small NAS and comfortable on desktop as well as iPhone.
 ![Go](https://img.shields.io/badge/server-Go-00ADD8?logo=go&logoColor=white)
 ![React](https://img.shields.io/badge/UI-React%20%2B%20TypeScript-3178C6?logo=typescript&logoColor=white)
 ![Docker](https://img.shields.io/badge/single-container-2496ED?logo=docker&logoColor=white)
-![Memory](https://img.shields.io/badge/memory-%E2%89%A4%20256%20MB-5b4bd6)
+![Memory](https://img.shields.io/badge/memory-~10%20MB%20idle-5b4bd6)
 ![Offline](https://img.shields.io/badge/no%20external-calls-2e7d32)
 
 <img src="docs/captures/apercu.png" alt="The note editor with the note list on the left" width="900">
@@ -101,6 +101,17 @@ Built for a small NAS and comfortable on desktop as well as iPhone.
 <img src="docs/captures/lecture-sombre.png" alt="Reading view, dark theme" width="440">
 <img src="docs/captures/iphone.png" alt="The app on a phone" width="200">
 </div>
+
+## Using the app
+
+| | |
+|---|---|
+| **Tags** `#garden` | group notes by topic → [guide](docs/guide/en/tags.md) |
+| **Links** `[[Note]]` | connect notes, show images and drawings → [guide](docs/guide/en/links.md) |
+| **Tabs** | several notes open, split view → [guide](docs/guide/en/tabs.md) |
+| **Rich text** `/text` | format with buttons → [guide](docs/guide/en/rich-text.md) |
+| **Edit, Markdown, Reading** | the three ways to show a note → [guide](docs/guide/en/markdown-mode.md) |
+| **Forgotten password** | recovery key, e-mail → [guide](docs/guide/en/recovery.md) |
 
 ## Quick start
 
@@ -266,7 +277,8 @@ The connector uses the MCP "Streamable HTTP" transport (`POST /mcp`, JSON respon
 | Editor | CodeMirror 6 |
 | Rendering | markdown-it + DOMPurify |
 | Drawings | Excalidraw and draw.io, served locally |
-| Image | Multi-stage Docker build, *distroless*, non-root, about 35 MB |
+| Image | Multi-stage Docker build, *distroless*, about 35 MB; starts as root only to read who owns the notes, then switches to that account with no privileges |
+| Memory | about 7 MB idle (46 notes); measured peak 206 MB under heavy load (40 reads and 25 writes of 9 MB at once); recommended limit 256 MB |
 
 ```sh
 make verifier   # formatting, static analysis, type checks and tests (server + UI)

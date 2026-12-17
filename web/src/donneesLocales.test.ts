@@ -11,6 +11,7 @@ const PREFERENCES_APPAREIL = {
   'notes.recentsReplies': '1',
   'notes.tachesToutes': '1',
   'notes.reduirePhotos': '0',
+  'notes.ongletsMultiples': '0',
 }
 
 describe('effacerDonneesPersonnelles', () => {
@@ -20,11 +21,12 @@ describe('effacerDonneesPersonnelles', () => {
     localStorage.setItem('notes.recents', JSON.stringify(['Perso/Journal intime.md']))
     localStorage.setItem('notes.dossiersDeplies', JSON.stringify(['Perso', 'Santé']))
     localStorage.setItem('notes.modesLecture', JSON.stringify(['Perso/Journal intime.md']))
+    localStorage.setItem('notes.onglets', JSON.stringify({ panneaux: [{ onglets: [{ chemin: 'Perso/Journal intime.md' }], actif: 0 }] }))
     effacerDonneesPersonnelles()
-    for (const cle of ['notes.recents', 'notes.dossiersDeplies', 'notes.modesLecture']) {
+    for (const cle of ['notes.recents', 'notes.dossiersDeplies', 'notes.modesLecture', 'notes.onglets']) {
       expect(localStorage.getItem(cle)).toBeNull()
     }
-    expect(CLES_PERSONNELLES).toHaveLength(3)
+    expect(CLES_PERSONNELLES).toHaveLength(5)
   })
 
   it('garde les préférences d’appareil et les clés étrangères à l’application', () => {

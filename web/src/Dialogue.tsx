@@ -1,5 +1,7 @@
 import { useEffect, useRef, type ReactNode } from 'react'
+import { Icone } from './icones'
 import { useT } from './i18n'
+import { elementActifProfond } from './focus'
 
 interface Props {
   titre: string
@@ -26,7 +28,8 @@ export function Dialogue({ titre, children, actions, onFermer, occupe = false, c
   bloque.current = occupe
 
   useEffect(() => {
-    const precedent = document.activeElement as HTMLElement | null
+    // Élément réellement focalisé (dans le shadow DOM de l'éditeur, pas son hôte).
+    const precedent = elementActifProfond() as HTMLElement | null
     // Champ désigné (ex. le nom, plutôt que le choix du type), sinon le premier champ ou bouton.
     const designe = boite.current?.querySelector<HTMLElement>('[data-focus-initial]')
     const cible = designe ?? boite.current?.querySelector<HTMLElement>('input, select, textarea, button.principal, button:not(.fermer-dialogue)')
@@ -41,7 +44,11 @@ export function Dialogue({ titre, children, actions, onFermer, occupe = false, c
     document.addEventListener('keydown', touche)
     return () => {
       document.removeEventListener('keydown', touche)
-      precedent?.focus?.()
+      // Rendu du focus seulement s'il n'est pas allé ailleurs entre-temps (autre panneau,
+      // champ de recherche…) et si l'élément existe encore.
+      const actif = document.activeElement
+      const libre = !actif || actif === document.body || !actif.isConnected || (boite.current?.contains(actif) ?? false)
+      if (libre && precedent?.isConnected) precedent.focus?.()
     }
   }, [])
 
@@ -59,11 +66,11 @@ export function Dialogue({ titre, children, actions, onFermer, occupe = false, c
             type="button"
             className="fermer-dialogue"
             aria-label={t('commun.fermer')}
-            title={t('commun.fermer')}
+            data-infobulle={t('commun.fermer')}
             disabled={occupe}
             onClick={onFermer}
           >
-            ✕
+            <Icone nom="fermer" taille={20} />
           </button>
         </div>
         <div className="corps-dialogue">{children}</div>

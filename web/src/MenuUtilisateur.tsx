@@ -1,7 +1,13 @@
 import { useEffect, useRef, useState } from 'react'
+import { Icone } from './icones'
 import { Dialogue } from './Dialogue'
 import { lancerInstallation, useInstallation } from './installation'
-import { useT } from './i18n'
+import { useLangue, useT } from './i18n'
+
+/** Guide d'utilisation (dépôt du projet) : en français, sinon en anglais. Simple lien, rien n'est chargé. */
+export const URL_DOC_FR = 'https://github.com/naoydu54/my-notes/blob/main/docs/guide/README.md'
+export const URL_DOC_EN = 'https://github.com/naoydu54/my-notes/blob/main/docs/guide/en/README.md'
+export const adresseDocumentation = (langue: string) => (langue === 'fr' ? URL_DOC_FR : URL_DOC_EN)
 
 interface Props {
   utilisateur?: string
@@ -22,6 +28,7 @@ export function MenuUtilisateur({ utilisateur, onDeconnecter, onRaccourcis, onRe
   const installation = useInstallation()
   const [aideApple, setAideApple] = useState(false)
   const t = useT()
+  const langue = useLangue()
 
   // Fermeture par un clic ailleurs ou par la touche Échap.
   useEffect(() => {
@@ -51,14 +58,14 @@ export function MenuUtilisateur({ utilisateur, onDeconnecter, onRaccourcis, onRe
         className="bouton-utilisateur"
         aria-haspopup="menu"
         aria-expanded={ouvert}
-        title={t('menu.compte')}
+        data-infobulle={t('menu.compte')}
         onClick={() => setOuvert((o) => !o)}
       >
         <span className="pastille" aria-hidden="true">
           {(utilisateur ?? '?').charAt(0).toUpperCase()}
         </span>
         <span className="nom-utilisateur">{utilisateur ?? t('menu.compte')}</span>
-        <span aria-hidden="true">▾</span>
+        <Icone nom="chevron-bas" taille={16} />
       </button>
       {ouvert && (
         <div
@@ -87,6 +94,7 @@ export function MenuUtilisateur({ utilisateur, onDeconnecter, onRaccourcis, onRe
               onReglages()
             }}
           >
+            <Icone nom="reglages" />
             {t('menu.reglages')}
           </button>
           {onPartages && (
@@ -98,6 +106,7 @@ export function MenuUtilisateur({ utilisateur, onDeconnecter, onRaccourcis, onRe
                 onPartages()
               }}
             >
+              <Icone nom="partage" />
               {t('menu.notesPartagees')}
             </button>
           )}
@@ -110,6 +119,7 @@ export function MenuUtilisateur({ utilisateur, onDeconnecter, onRaccourcis, onRe
                 onConnecteurIA()
               }}
             >
+              <Icone nom="cle" />
               {t('menu.connecteurIA')}
             </button>
           )}
@@ -123,6 +133,7 @@ export function MenuUtilisateur({ utilisateur, onDeconnecter, onRaccourcis, onRe
                 else setAideApple(true)
               }}
             >
+              <Icone nom="installer" />
               {t('menu.installer')}
             </button>
           )}
@@ -134,8 +145,19 @@ export function MenuUtilisateur({ utilisateur, onDeconnecter, onRaccourcis, onRe
               onRaccourcis()
             }}
           >
+            <Icone nom="clavier" />
             {t('menu.raccourcis')}
           </button>
+          <a
+            role="menuitem"
+            href={adresseDocumentation(langue)}
+            target="_blank"
+            rel="noopener noreferrer"
+            onClick={() => setOuvert(false)}
+          >
+            <Icone nom="livre" />
+            {t('menu.documentation')}
+          </a>
           <button
             type="button"
             role="menuitem"
@@ -144,6 +166,7 @@ export function MenuUtilisateur({ utilisateur, onDeconnecter, onRaccourcis, onRe
               onDeconnecter()
             }}
           >
+            <Icone nom="deconnexion" />
             {t('menu.deconnecter')}
           </button>
         </div>

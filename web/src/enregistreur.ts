@@ -131,6 +131,25 @@ export class Enregistreur {
     return !this.nonEnregistre
   }
 
+  /**
+   * Note fermée (changement d'onglet, panneau fermé) : écrit d'abord les frappes
+   * arrivées depuis le dernier enregistrement (entre la fin de `vider()` et la
+   * disparition de l'éditeur), puis s'arrête. Rien n'est écrit en conflit ou en
+   * erreur (l'utilisateur a choisi de quitter sans enregistrer).
+   */
+  fermer(): Promise<void> {
+    if (this.arrete) return Promise.resolve()
+    const etat = this.info.etat
+    if (!this.nonEnregistre || etat === 'conflit' || etat === 'erreur') {
+      this.arreter()
+      return Promise.resolve()
+    }
+    return this.vider().then(
+      () => this.arreter(),
+      () => this.arreter(),
+    )
+  }
+
   /** Arrête tout (note fermée). Aucune écriture ne sera plus lancée. */
   arreter() {
     this.arrete = true

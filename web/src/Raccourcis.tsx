@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { Icone } from './icones'
 import { estMarkdown, nomDe, sansExtensionMd } from './chemins'
 
 interface Props {
@@ -7,14 +8,17 @@ interface Props {
   ouvert: string | null
   /** Chemins qui existent encore (les autres sont masqués). */
   existe: (chemin: string) => boolean
-  onOuvrir: (chemin: string) => void
+  /** `nouvelOnglet` : Ctrl/Cmd + clic ou clic molette. */
+  onOuvrir: (chemin: string, nouvelOnglet?: boolean) => void
+  /** Double-clic : onglet permanent. */
+  onOuvrirPermanent?: (chemin: string) => void
   cle: string
 }
 
 const libelle = (c: string) => (estMarkdown(c) ? sansExtensionMd(nomDe(c)) : nomDe(c))
 
 /** Petite section repliable en haut de la liste (favoris, récents). */
-export function SectionRaccourcis({ titre, chemins, ouvert, existe, onOuvrir, cle }: Props) {
+export function SectionRaccourcis({ titre, chemins, ouvert, existe, onOuvrir, onOuvrirPermanent, cle }: Props) {
   const [replie, setReplie] = useState(() => {
     try {
       return localStorage.getItem(cle) === '1'
@@ -36,7 +40,7 @@ export function SectionRaccourcis({ titre, chemins, ouvert, existe, onOuvrir, cl
   return (
     <section className="section-raccourcis">
       <button type="button" className="titre-section" aria-expanded={!replie} onClick={basculer}>
-        <span aria-hidden="true">{replie ? '▸' : '▾'}</span> {titre}
+        <Icone nom={replie ? 'chevron-droite' : 'chevron-bas'} taille={16} /> {titre}
       </button>
       {!replie && (
         <ul>
@@ -47,7 +51,14 @@ export function SectionRaccourcis({ titre, chemins, ouvert, existe, onOuvrir, cl
                 className={`raccourci${c === ouvert ? ' actif' : ''}`}
                 title={c}
                 aria-current={c === ouvert ? 'page' : undefined}
-                onClick={() => onOuvrir(c)}
+                onClick={(e) => onOuvrir(c, e.ctrlKey || e.metaKey)}
+                onDoubleClick={() => onOuvrirPermanent?.(c)}
+                onMouseDown={(e) => {
+                  if (e.button === 1) e.preventDefault()
+                }}
+                onAuxClick={(e) => {
+                  if (e.button === 1) onOuvrir(c, true)
+                }}
               >
                 {libelle(c)}
               </button>

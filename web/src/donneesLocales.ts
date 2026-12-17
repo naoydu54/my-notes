@@ -5,8 +5,10 @@
 export const CLE_RECENTS = 'notes.recents' // notes récemment ouvertes (chemins)
 export const CLE_DEPLIES = 'notes.dossiersDeplies' // dossiers dépliés dans l'arborescence (chemins)
 export const CLE_MODES = 'notes.modesLecture' // notes affichées en mode lecture (chemins)
+export const CLE_ONGLETS = 'notes.onglets' // onglets ouverts et vue partagée (chemins)
+export const CLE_SOURCE = 'notes.modesSource' // notes affichées en mode source « Markdown » (chemins)
 
-export const CLES_PERSONNELLES: readonly string[] = [CLE_RECENTS, CLE_DEPLIES, CLE_MODES]
+export const CLES_PERSONNELLES: readonly string[] = [CLE_RECENTS, CLE_DEPLIES, CLE_MODES, CLE_ONGLETS, CLE_SOURCE]
 
 // Préférences d'appareil conservées : de simples réglages d'affichage, sans aucun nom
 // de note ni contenu (valeur fixe, nombre ou booléen) :
@@ -19,6 +21,7 @@ export const CLES_PERSONNELLES: readonly string[] = [CLE_RECENTS, CLE_DEPLIES, C
 //   notes.recentsReplies        section Récents repliée ('0' / '1')
 //   notes.tachesToutes          filtre de la vue Tâches ('0' / '1')
 //   notes.reduirePhotos         réduire les images avant l'envoi ('0' / '1' ; absente = oui)
+//   notes.ongletsMultiples      onglets de notes et vue partagée ('0' / '1' ; absente = oui)
 // Toute nouvelle clé contenant des chemins ou du contenu doit être ajoutée à CLES_PERSONNELLES.
 
 /** Efface du stockage du navigateur les données qui révèlent des noms de notes. */

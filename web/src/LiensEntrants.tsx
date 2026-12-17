@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { Icone } from './icones'
 import { lireLiensEntrants, type LienEntrant } from './api'
 import { estMarkdown, sansExtensionMd } from './chemins'
 import { useT } from './i18n'
@@ -54,7 +55,7 @@ export function LiensEntrants({ chemin, generation, onOuvrir }: Props) {
   return (
     <section className="liens-entrants" aria-label={tr('entrants.titre')}>
       <button type="button" className="entete-entrants" aria-expanded={ouvert} onClick={basculer} disabled={n === 0}>
-        <span aria-hidden="true">{n === 0 ? '' : ouvert ? '▾' : '▸'}</span>
+        {n > 0 && <Icone nom={ouvert ? 'chevron-bas' : 'chevron-droite'} taille={16} />}
         {n === 0 ? tr('entrants.aucune') : tr('entrants.nombre', { n })}
       </button>
       {ouvert && n > 0 && (

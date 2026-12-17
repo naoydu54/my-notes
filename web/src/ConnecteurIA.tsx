@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { Icone } from './icones'
 import {
   messageErreur,
   creerConnecteur,
@@ -60,7 +61,13 @@ export function ChampCopiable({ libelle, valeur, multiligne = false }: { libelle
         )}
       </label>
       <button type="button" className="secondaire" onClick={() => void copier(valeur, champ.current).then(setCopie)}>
-        {copie ? t('commun.copie') + ' ✓' : t('commun.copier')}
+        {copie ? (
+          <>
+            <Icone nom="coche" /> {t('commun.copie')}
+          </>
+        ) : (
+          t('commun.copier')
+        )}
       </button>
     </div>
   )

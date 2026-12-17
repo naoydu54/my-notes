@@ -4,7 +4,7 @@ import { estImage, estMarkdown, joindre, nomDe, parentDe, remplacerPrefixe, sans
 import { dessinVide, nomNouveauDessin } from './dessin/scene'
 import { diagrammeVide, estDiagramme, idAleatoire, nomNouveauDiagramme } from './diagramme/protocole'
 import { DialogueConfirmer } from './dialogues'
-import { CLE_MODES } from './donneesLocales'
+import { CLE_MODES, CLE_SOURCE } from './donneesLocales'
 import { Editeur, type ActionsEditeurCompletes, type ControleEditeur, type LienActive, type PositionEditeur } from './editeur/Editeur'
 import { BandeauxEnregistrement, Indicateur } from './Enregistrement'
 import { Enregistreur, type InfoEtat } from './enregistreur'
@@ -17,8 +17,15 @@ import { aUnSchema, decouperLien, estLienExterne, horodatage, texteLien } from '
 import { nomFichierColle, trierFichiersColles } from './editeur/collage'
 import { estRetouchable, nomPhoto, preparerEnvoi, reductionActivee } from './editeur/photos'
 import { Sommaire } from './Sommaire'
+import { BoutonIcone } from './icones'
+import { TexteRiche } from './editeur/TexteRiche'
+import { blocAuCurseur } from './editeur/blocCourant'
+import { nettoyerHtmlColle } from './editeur/htmlVersMarkdown'
+import { rendreMarkdown } from './lecture/rendu'
+import { assainirHtml } from './lecture/assainir'
 import { extraireTitres, type Titre } from './sommaire'
 import { t as tCourant, useT } from './i18n'
+import { peutPrendreFocus } from './focus'
 import { DELAI_APRES_SAISIE_MS, deciderVerification, INTERVALLE_VERIFICATION_MS, recalerPosition } from './verificationNote'
 
 // Excalidraw (plusieurs Mo) n'est chargé qu'à l'ouverture d'un dessin.
@@ -40,10 +47,14 @@ export interface PropsVueFichier {
   enregistreurRef: RefObject<Enregistreur | null>
   onArbreModifie: () => void
   onAvis: (message: string) => void
-  /** Ouvre un fichier existant. */
-  onOuvrir: (chemin: string) => void
+  /** Ouvre un fichier existant (`nouvelOnglet` : dans un nouvel onglet de l'application). */
+  onOuvrir: (chemin: string, nouvelOnglet?: boolean) => void
   /** Ouvre la cible d'un lien (propose de créer la note si elle n'existe pas). */
-  onOuvrirCible: (cible: string, depuis: string) => void
+  onOuvrirCible: (cible: string, depuis: string, nouvelOnglet?: boolean) => void
+  /** Onglets multiples actifs : Ctrl/Cmd + clic ou clic molette sur un lien ouvre un onglet. */
+  onglets?: boolean
+  /** Menu « … » de l'en-tête : actions sur le fichier (renommer, déplacer, corbeille…). */
+  onMenu?: () => void
   /** Liste des fichiers connus (complétion des liens). */
   fichiers: () => readonly string[]
   infos: Infos | null
@@ -53,9 +64,29 @@ export interface PropsVueFichier {
   onFermer?: () => void
   /** Note qu'on vient de créer : l'éditeur prend le focus à l'ouverture, pour écrire tout de suite. */
   focusEditeur?: boolean
+  /** Première modification par l'utilisateur (l'onglet d'aperçu devient permanent). */
+  onModifiee?: () => void
 }
 
 export const estDessin = (chemin: string) => chemin.toLowerCase().endsWith('.excalidraw')
+
+// --- Même note ouverte dans deux onglets ou panneaux -------------------------------
+// Après chaque enregistrement, les autres vues de la même note sont prévenues : elles
+// se rechargent si elles n'ont rien en attente, sinon la détection de conflit habituelle
+// s'affiche (jamais d'écrasement silencieux).
+const EVENEMENT_ECRIT = 'notes:fichier-ecrit'
+let compteurVues = 0
+
+function signalerEcriture(chemin: string, source: number) {
+  window.dispatchEvent(new CustomEvent(EVENEMENT_ECRIT, { detail: { chemin, source } }))
+}
+
+/** Bouton « … » de l'en-tête (actions sur le fichier), commun aux notes, dessins et diagrammes. */
+export function BoutonMenuFichier({ onMenu }: { onMenu?: () => void }) {
+  const t = useT()
+  if (!onMenu) return null
+  return <BoutonIcone icone="plus-horizontal" libelle={t('fichier.actions')} className="bouton-entete" onClick={onMenu} />
+}
 
 export function VueFichier(p: PropsVueFichier) {
   const { chemin } = p
@@ -94,6 +125,7 @@ export function VueFichier(p: PropsVueFichier) {
       <article className="vue">
         <header className="entete-note">
           <h1>{titre}</h1>
+          <BoutonMenuFichier onMenu={p.onMenu} />
         </header>
         <div className="vue-autre">
           {estImage(chemin) ? (
@@ -115,9 +147,9 @@ export function VueFichier(p: PropsVueFichier) {
 
 // --- Mode Édition / Lecture mémorisé par note ---------------------------------------------
 
-function lireModes(): string[] {
+function lireModes(cle: string = CLE_MODES): string[] {
   try {
-    const v: unknown = JSON.parse(localStorage.getItem(CLE_MODES) ?? '[]')
+    const v: unknown = JSON.parse(localStorage.getItem(cle) ?? '[]')
     return Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : []
   } catch {
     return []
@@ -133,12 +165,14 @@ export function modeLectureMemorise(chemin: string): boolean {
  * mémorisé et la position de lecture suivent la note, comme les récents.
  */
 export function deplacerMemoiresNotes(de: string, vers: string) {
-  try {
-    const modes = lireModes()
-    const suivis = modes.map((c) => remplacerPrefixe(c, de, vers) ?? c)
-    if (suivis.some((c, i) => c !== modes[i])) localStorage.setItem(CLE_MODES, JSON.stringify([...new Set(suivis)]))
-  } catch {
-    // Stockage indisponible : sans gravité.
+  for (const cle of [CLE_MODES, CLE_SOURCE]) {
+    try {
+      const modes = lireModes(cle)
+      const suivis = modes.map((c) => remplacerPrefixe(c, de, vers) ?? c)
+      if (suivis.some((c, i) => c !== modes[i])) localStorage.setItem(cle, JSON.stringify([...new Set(suivis)]))
+    } catch {
+      // Stockage indisponible : sans gravité.
+    }
   }
   for (const [c, p] of [...positionsNotes]) {
     const n = remplacerPrefixe(c, de, vers)
@@ -170,12 +204,21 @@ function noterPosition(chemin: string, p: PositionNote) {
 /** Position mémorisée d'une note (tests, retour d'un dessin). */
 export const positionNote = (chemin: string): PositionNote | undefined => positionsNotes.get(chemin)
 
-export function memoriserMode(chemin: string, lecture: boolean) {
+/** Mode source « Markdown » mémorisé pour la note (cet appareil, comme le mode Lecture). */
+export function modeSourceMemorise(chemin: string): boolean {
+  return lireModes(CLE_SOURCE).includes(chemin)
+}
+
+export function memoriserSource(chemin: string, source: boolean) {
+  memoriserMode(chemin, source, CLE_SOURCE)
+}
+
+export function memoriserMode(chemin: string, lecture: boolean, cle: string = CLE_MODES) {
   try {
-    const liste = lireModes().filter((c) => c !== chemin)
+    const liste = lireModes(cle).filter((c) => c !== chemin)
     if (lecture) liste.push(chemin)
-    // On ne garde que les 500 dernières notes passées en lecture.
-    localStorage.setItem(CLE_MODES, JSON.stringify(liste.slice(-500)))
+    // On ne garde que les 500 dernières notes passées dans ce mode.
+    localStorage.setItem(cle, JSON.stringify(liste.slice(-500)))
   } catch {
     // Stockage indisponible : sans gravité.
   }
@@ -186,7 +229,11 @@ function VueNote(p: PropsVueFichier & { titre: string }) {
   const [etat, setEtat] = useState<Etat>({ type: 'chargement' })
   const [info, setInfo] = useState<InfoEtat>({ etat: 'enregistre' })
   const [rechargement, setRechargement] = useState(0)
+  const idVue = useRef(0)
+  if (idVue.current === 0) idVue.current = ++compteurVues
   const [lecture, setLecture] = useState(() => modeLectureMemorise(chemin))
+  /** Mode source « Markdown » (texte brut, sans aperçu en direct) ; mémorisé par note. */
+  const [source, setSource] = useState(() => modeSourceMemorise(chemin))
   const texteRef = useRef('')
   const [texteLecture, setTexteLecture] = useState('')
   // Texte suivi pour le sommaire en édition (mis à jour peu après la frappe).
@@ -210,6 +257,15 @@ function VueNote(p: PropsVueFichier & { titre: string }) {
   const lectureRef = useRef(lecture)
   lectureRef.current = lecture
   const tr = useT()
+  /**
+   * Note qu'on vient de créer : focus à la première ouverture de l'éditeur seulement
+   * (jamais lors d'un rechargement ou d'un retour de la vue lecture).
+   */
+  const focusAFaire = useRef(p.focusEditeur ?? false)
+  useEffect(() => {
+    // Après le montage de l'éditeur (les effets des enfants passent avant).
+    if (etat.type === 'note' && !lecture) focusAFaire.current = false
+  }, [etat, lecture])
 
   useEffect(
     () => () => {
@@ -225,14 +281,23 @@ function VueNote(p: PropsVueFichier & { titre: string }) {
   /** Dernière frappe dans l'éditeur (pas de rechargement pendant la saisie). */
   const derniereSaisie = useRef(0)
 
-  /** Installe le contenu lu sur le disque (chargement ou rechargement silencieux). */
-  const installer = (f: Fichier, estAnnule: () => boolean): boolean => {
+  /**
+   * Installe le contenu lu sur le disque (chargement ou rechargement silencieux).
+   * `enPlace` : le texte remplace celui de l'éditeur ouvert, sans le recréer (le
+   * focus, la complétion et le curseur restent ; voir rechargerDepuis).
+   */
+  const installer = (f: Fichier, estAnnule: () => boolean, enPlace = false): boolean => {
     const format = detecterFormat(f.contenu)
     if (format.fin === 'melange') {
       setEtat({ type: 'lecture-seule', texte: versAffichageLectureSeule(f.contenu), version: f.version })
       return false
     }
-    const enr = new Enregistreur(chemin, f.contenu, f.version, format, ecrireFichier, (i) => {
+    const ecrire = async (c: string, contenu: string, version: string) => {
+      const v = await ecrireFichier(c, contenu, version)
+      signalerEcriture(c, idVue.current)
+      return v
+    }
+    const enr = new Enregistreur(chemin, f.contenu, f.version, format, ecrire, (i) => {
       if (!estAnnule() && enrCourant.current === enr) setInfo(i)
     })
     const ancien = enrCourant.current
@@ -244,9 +309,34 @@ function VueNote(p: PropsVueFichier & { titre: string }) {
     setInfo({ etat: 'enregistre' })
     setTexteLecture(texte)
     setTexteSommaire(texte)
-    setEtat({ type: 'note', enr, texte, numero: ++numeroChargement.current })
+    const ctrl = enPlace ? controleEditeur.current : null
+    if (ctrl) {
+      ctrl.remplacer(texte)
+      setEtat({ type: 'note', enr, texte, numero: numeroChargement.current })
+    } else {
+      setEtat({ type: 'note', enr, texte, numero: ++numeroChargement.current })
+    }
     return true
   }
+
+  /**
+   * Rechargement silencieux (note modifiée ailleurs ou réécrite par l'application).
+   * Ne remplace jamais le texte d'un éditeur qui a des frappes non enregistrées ou
+   * une composition en cours : renvoie faux, il faut réessayer plus tard.
+   */
+  const rechargerDepuis = (f: Fichier): boolean => {
+    const enr = enrCourant.current
+    const ctrl = controleEditeur.current
+    if (!enr || enr.nonEnregistre || enr.occupe) return false
+    if (ctrl && !lectureRef.current) {
+      // Vérification synchrone, juste avant de remplacer : rien n'a été tapé depuis la décision.
+      if (ctrl.compositionEnCours() || ctrl.texte() !== texteRef.current) return false
+      return installer(f, () => !monte.current, true)
+    }
+    return installer(f, () => !monte.current)
+  }
+  const rechargerDepuisRef = useRef(rechargerDepuis)
+  rechargerDepuisRef.current = rechargerDepuis
 
   useEffect(() => {
     let annule = false
@@ -276,14 +366,27 @@ function VueNote(p: PropsVueFichier & { titre: string }) {
       annule = true
       const enr = enrCourant.current
       if (enr) {
-        enr.arreter()
+        // Les dernières frappes (après le dernier enregistrement) sont écrites, jamais jetées.
+        void enr.fermer()
         enrCourant.current = null
         if (enregistreurRef.current === enr) enregistreurRef.current = null
       }
     }
     // installer ne dépend que de chemin et des setters.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [chemin, generation, rechargement, enregistreurRef])
+  }, [chemin, rechargement, enregistreurRef])
+
+  // Note réécrite par l'application (liens mis à jour, case cochée depuis la liste des
+  // tâches) : relue et installée dans l'éditeur ouvert, sans le recréer ; frappes en
+  // attente = bandeau de conflit habituel, jamais de remplacement.
+  const generationVue = useRef(generation)
+  const verifierMaintenant = useRef<(() => void) | null>(null)
+  useEffect(() => {
+    if (generation === generationVue.current) return
+    generationVue.current = generation
+    if (etatType.current === 'note' && verifierMaintenant.current) verifierMaintenant.current()
+    else setRechargement((r) => r + 1)
+  }, [generation])
 
   useEffect(() => {
     monte.current = true
@@ -302,9 +405,18 @@ function VueNote(p: PropsVueFichier & { titre: string }) {
     let enCours = false
     let derniere = 0
     let reprise: ReturnType<typeof setTimeout> | null = null
+    let interne: ReturnType<typeof setTimeout> | null = null
+    /** Vrai quand la vérification suit un enregistrement fait dans un autre onglet de l'application. */
+    let depuisAutreVue = false
+    /** Vérification demandée pendant une autre : refaite juste après (jamais perdue). */
+    let aRefaire = false
     const verifier = async () => {
       const enr = enrCourant.current
-      if (!enr || enCours || document.visibilityState !== 'visible' || Date.now() - derniere < 2000) return
+      if (enCours) {
+        if (depuisAutreVue) aRefaire = true
+        return
+      }
+      if (!enr || document.visibilityState !== 'visible' || Date.now() - derniere < 2000) return
       enCours = true
       derniere = Date.now()
       try {
@@ -317,12 +429,18 @@ function VueNote(p: PropsVueFichier & { titre: string }) {
           occupe: enr.occupe,
           saisieRecente: Date.now() - derniereSaisie.current < DELAI_APRES_SAISIE_MS,
           conflit: enr.etat.etat === 'conflit',
+          composition: controleEditeur.current?.compositionEnCours() ?? false,
         })
-        if (decision === 'conflit') enr.signalerConflit()
-        else if (decision === 'attendre') {
+        const plusTard = () => {
           if (reprise) clearTimeout(reprise)
-          reprise = setTimeout(() => void verifier(), DELAI_APRES_SAISIE_MS)
-        } else if (decision === 'recharger') {
+          reprise = setTimeout(() => {
+            derniere = 0
+            void verifier()
+          }, DELAI_APRES_SAISIE_MS)
+        }
+        if (decision === 'conflit') enr.signalerConflit()
+        else if (decision === 'attendre') plusTard()
+        else if (decision === 'recharger') {
           const ctrl = controleEditeur.current
           if (ctrl) {
             const p = ctrl.position()
@@ -330,14 +448,42 @@ function VueNote(p: PropsVueFichier & { titre: string }) {
             const recale = (n: number) => recalerPosition(ancien, f.contenu, n)
             noterPosition(chemin, { editeur: { anchor: recale(p.anchor), head: recale(p.head), haut: recale(p.haut) } })
           }
-          if (installer(f, () => !monte.current)) rappels.current.onAvis(tCourant('fichier.miseAJourExterne'))
+          const discret = depuisAutreVue
+          if (!rechargerDepuisRef.current(f)) plusTard()
+          else if (!discret && etatType.current === 'note') rappels.current.onAvis(tCourant('fichier.miseAJourExterne'))
         }
       } catch {
         // Serveur injoignable, note déplacée… : rien à faire (le prochain enregistrement le dira).
       } finally {
         enCours = false
+        depuisAutreVue = false
+        if (aRefaire) {
+          aRefaire = false
+          derniere = 0
+          depuisAutreVue = true
+          void verifier()
+        }
       }
     }
+    verifierMaintenant.current = () => {
+      derniere = 0
+      depuisAutreVue = true
+      void verifier()
+    }
+    // Enregistrement de la même note dans un autre onglet : vérification peu après
+    // (regroupée pendant la frappe, pour ne pas recharger à chaque enregistrement).
+    const surEcrit = (e: Event) => {
+      const d = (e as CustomEvent<{ chemin: string; source: number }>).detail
+      if (!d || d.chemin !== chemin || d.source === idVue.current) return
+      if (interne) clearTimeout(interne)
+      interne = setTimeout(() => {
+        interne = null
+        derniere = 0
+        depuisAutreVue = true
+        void verifier()
+      }, 1200)
+    }
+    window.addEventListener(EVENEMENT_ECRIT, surEcrit)
     const surVisibilite = () => {
       if (document.visibilityState === 'visible') void verifier()
     }
@@ -349,7 +495,10 @@ function VueNote(p: PropsVueFichier & { titre: string }) {
       window.removeEventListener('focus', surFocus)
       document.removeEventListener('visibilitychange', surVisibilite)
       clearInterval(minuteur)
+      verifierMaintenant.current = null
       if (reprise) clearTimeout(reprise)
+      if (interne) clearTimeout(interne)
+      window.removeEventListener(EVENEMENT_ECRIT, surEcrit)
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [chemin, enNote])
@@ -371,6 +520,13 @@ function VueNote(p: PropsVueFichier & { titre: string }) {
     const proposerOuverture = (c: string, quoi: 'dessin' | 'diagramme') => {
       const fermer = () => setDialogue(null)
       const d = quoi === 'dessin'
+      // Opération terminée après coup : si l'on écrit maintenant ailleurs (autre panneau,
+      // recherche…), un dialogue prendrait le focus et les frappes : simple avis à la place.
+      const ici = controleEditeur.current?.vue.contentDOM
+      if (ici && !peutPrendreFocus(ici)) {
+        avis(tCourant(d ? 'fichier.dessinCreeAvis' : 'fichier.diagrammeCreeAvis', { nom: nomDe(c) }))
+        return
+      }
       setDialogue(
         <DialogueConfirmer
           titre={tCourant(d ? 'fichier.dessinCree' : 'fichier.diagrammeCree')}
@@ -453,6 +609,61 @@ function VueNote(p: PropsVueFichier & { titre: string }) {
     return {
       avis,
       televerserFichiers,
+      vueCourante: () => controleEditeur.current?.vue ?? null,
+      texteRiche: (view, de, a) => {
+        // Sans sélection : le bloc sous le curseur (paragraphe, liste, citation, titre)
+        // est repris dans la fenêtre et remplacé à l'insertion.
+        const bloc = de === a ? blocAuCurseur(view.state, de) : null
+        const from = bloc?.from ?? de
+        const to = bloc?.to ?? a
+        const md = view.state.sliceDoc(from, to)
+        const html = md.trim() === '' ? '' : nettoyerHtmlColle(assainirHtml(rendreMarkdown(md).html))
+        const fermer = () => {
+          setDialogue(null)
+          setTimeout(() => {
+            if (view.dom.isConnected && peutPrendreFocus(view.contentDOM)) view.focus()
+          }, 0)
+        }
+        setDialogue(
+          <TexteRiche
+            htmlInitial={html}
+            remplace={from !== to}
+            onFermer={fermer}
+            onInserer={(markdown, inchange) => {
+              fermer()
+              // Rien changé dans la fenêtre : le fichier ne bouge pas d'un octet.
+              if (inchange) return
+              if (!view.dom.isConnected) {
+                avis(tCourant('riche.noteFermee'))
+                return
+              }
+              // Le texte repris a changé entre-temps (rechargement…) : on ne remplace rien.
+              if (from !== to && view.state.sliceDoc(from, to) !== md) {
+                avis(tCourant('riche.noteChangee'))
+                return
+              }
+              if (from !== to && markdown === md) return
+              const max = view.state.doc.length
+              const debut = Math.min(from, max)
+              const fin = Math.min(Math.max(to, debut), max)
+              let texte = markdown
+              // Plusieurs blocs insérés au milieu d'une ligne : séparés du texte voisin.
+              if (texte.includes('\n') && from === to) {
+                const ligne = view.state.doc.lineAt(debut)
+                if (view.state.sliceDoc(ligne.from, debut).trim() !== '') texte = '\n\n' + texte
+                if (view.state.sliceDoc(debut, ligne.to).trim() !== '') texte = texte + '\n\n'
+              }
+              if (texte === '' && debut === fin) return
+              view.dispatch({
+                changes: { from: debut, to: fin, insert: texte },
+                selection: { anchor: debut + texte.length },
+                scrollIntoView: true,
+                userEvent: 'input',
+              })
+            }}
+          />,
+        )
+      },
       nouveauDessin: async () => {
         const date = new Date()
         for (let rang = 1; rang <= 20; rang++) {
@@ -497,10 +708,11 @@ function VueNote(p: PropsVueFichier & { titre: string }) {
           if (ignores.length > 0) avis(tCourant('editeur.fichierIgnore', { nom: ignores[0]?.name ?? '' }))
           return televerserFichiers(acceptes, true)
         }),
-      ouvrirLien: (lien: LienActive) => {
+      ouvrirLien: (lien: LienActive, nouvelOnglet?: boolean) => {
+        const nouvel = nouvelOnglet === true && rappels.current.onglets === true
         if (lien.genre === 'wiki') {
           const { cible } = decouperLien(lien.interieur)
-          if (cible !== '') rappels.current.onOuvrirCible(cible, chemin)
+          if (cible !== '') rappels.current.onOuvrirCible(cible, chemin, nouvel)
           return
         }
         const url = lien.url.trim()
@@ -513,7 +725,7 @@ function VueNote(p: PropsVueFichier & { titre: string }) {
           } catch {
             // gardé tel quel
           }
-          if (cible !== '') rappels.current.onOuvrirCible(cible, chemin)
+          if (cible !== '') rappels.current.onOuvrirCible(cible, chemin, nouvel)
         }
       },
     }
@@ -618,39 +830,28 @@ function VueNote(p: PropsVueFichier & { titre: string }) {
   const boutonsEntete = (
     <>
       {titres.length > 0 && (
-        <button
-          type="button"
-          className="secondaire bouton-entete"
-          onClick={ouvrirSommaire}
-          title={tr('sommaire.titre')}
-          aria-label={tr('sommaire.titre')}
-        >
-          <span aria-hidden="true">☰</span>
-          <span className="libelle-entete"> {tr('sommaire.titre')}</span>
-        </button>
+        <BoutonIcone icone="sommaire" libelle={tr('sommaire.titre')} className="bouton-entete" onClick={ouvrirSommaire} />
       )}
-      <button
-        type="button"
-        className="secondaire bouton-entete"
-        onClick={ouvrirHistorique}
-        title={tr('fichier.historiqueVersions')}
-        aria-label={tr('fichier.historiqueVersions')}
-      >
-        <span aria-hidden="true">🕘</span>
-        <span className="libelle-entete"> {tr('fichier.historique')}</span>
-      </button>
-      <button
-        type="button"
-        className="secondaire bouton-entete"
-        onClick={imprimer}
-        title={tr('fichier.imprimerTitre')}
-        aria-label={tr('fichier.imprimerTitre')}
-      >
-        <span aria-hidden="true">🖨</span>
-        <span className="libelle-entete"> {tr('fichier.imprimer')}</span>
-      </button>
+      <BoutonIcone icone="historique" libelle={tr('fichier.historiqueVersions')} className="bouton-entete" onClick={ouvrirHistorique} />
+      <BoutonIcone icone="imprimante" libelle={tr('fichier.imprimerTitre')} className="bouton-entete" onClick={imprimer} />
     </>
   )
+
+  /** Bouton « Markdown » (Alt+M) : texte brut ↔ aperçu en direct. Depuis la lecture : ouvre l'éditeur en mode source. */
+  const basculerSource = () => {
+    const s = lecture ? true : !source
+    if (lecture) basculerMode()
+    setSource(s)
+    memoriserSource(chemin, s)
+  }
+
+  /** Bouton de l'en-tête : texte enrichi sur la sélection, sinon sur le bloc du curseur. */
+  const ouvrirTexteRiche = () => {
+    const c = controleEditeur.current
+    if (!c || !actions.texteRiche) return
+    const sel = c.vue.state.selection.main
+    actions.texteRiche(c.vue, sel.from, sel.to)
+  }
 
   const basculerMode = () => {
     const l = !lecture
@@ -725,12 +926,14 @@ function VueNote(p: PropsVueFichier & { titre: string }) {
           <h1>{titre}</h1>
           <span className="indicateur">{tr('fichier.lectureSeule')}</span>
           {boutonsEntete}
+          <BoutonMenuFichier onMenu={p.onMenu} />
         </header>
         <p className="bandeau">{tr('fichier.finsMelangees')}</p>
         <VueLecture
           chemin={chemin}
           texte={etat.texte}
-          onOuvrir={p.onOuvrir}
+          onOuvrir={(c) => p.onOuvrir(c)}
+          onOuvrirNouvelOnglet={p.onglets ? (c) => p.onOuvrir(c, true) : undefined}
           onLienAbsent={(c) => p.onOuvrirCible(c, chemin)}
           onEtiquette={p.onEtiquette}
           conteneurRef={contenuLecture}
@@ -743,20 +946,38 @@ function VueNote(p: PropsVueFichier & { titre: string }) {
 
   const enr = etat.enr
   return (
-    <article className="vue">
+    <article
+      className="vue"
+      onKeyDown={(e) => {
+        // Alt+M : mode source « Markdown » (comme Alt+N, Alt+J : touche physique, sans Ctrl).
+        if (e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey && e.code === 'KeyM' && !e.defaultPrevented) {
+          e.preventDefault()
+          basculerSource()
+        }
+      }}
+    >
       <header className="entete-note">
         <h1>{titre}</h1>
         <Indicateur info={info} />
+        {!lecture && (
+          <BoutonIcone icone="texte-riche" libelle={tr('fichier.texteRicheBloc')} className="bouton-entete" onClick={ouvrirTexteRiche} />
+        )}
         {boutonsEntete}
-        <button
-          type="button"
-          className="secondaire bascule-mode"
+        <BoutonIcone
+          icone={lecture ? 'crayon' : 'livre'}
+          libelle={lecture ? tr('fichier.passerEdition') : tr('fichier.passerLecture')}
+          className="bouton-entete bascule-mode"
           onClick={basculerMode}
           aria-pressed={lecture}
-          title={lecture ? tr('fichier.passerEdition') : tr('fichier.passerLecture')}
-        >
-          {lecture ? tr('fichier.modifier') : tr('fichier.lecture')}
-        </button>
+        />
+        <BoutonIcone
+          icone="markdown"
+          libelle={source && !lecture ? tr('fichier.quitterSource') : tr('fichier.modeSource')}
+          className="bouton-entete bascule-source"
+          onClick={basculerSource}
+          aria-pressed={source && !lecture}
+        />
+        <BoutonMenuFichier onMenu={p.onMenu} />
       </header>
       <BandeauxEnregistrement
         info={info}
@@ -772,7 +993,8 @@ function VueNote(p: PropsVueFichier & { titre: string }) {
         <VueLecture
           chemin={chemin}
           texte={texteLecture}
-          onOuvrir={p.onOuvrir}
+          onOuvrir={(c) => p.onOuvrir(c)}
+          onOuvrirNouvelOnglet={p.onglets ? (c) => p.onOuvrir(c, true) : undefined}
           onLienAbsent={(c) => p.onOuvrirCible(c, chemin)}
           onCase={(l, c) => void cocher(l, c)}
           onEtiquette={p.onEtiquette}
@@ -790,7 +1012,9 @@ function VueNote(p: PropsVueFichier & { titre: string }) {
           onModifie={(t) => {
             texteRef.current = t
             derniereSaisie.current = Date.now()
-            enr.modifier(t)
+            rappels.current.onModifiee?.()
+            // Enregistreur en service à l'instant de la frappe (il change lors d'un rechargement en place).
+            ;(enrCourant.current ?? enr).modifier(t)
             if (minuteurSommaire.current) clearTimeout(minuteurSommaire.current)
             minuteurSommaire.current = setTimeout(() => setTexteSommaire(texteRef.current), 600)
           }}
@@ -799,7 +1023,8 @@ function VueNote(p: PropsVueFichier & { titre: string }) {
           fichiers={p.fichiers}
           etiquette={tr('fichier.contenuDe', { titre })}
           chemin={chemin}
-          focusInitial={p.focusEditeur ?? false}
+          focusInitial={focusAFaire.current}
+          source={source}
         />
       )}
       {dialogue}

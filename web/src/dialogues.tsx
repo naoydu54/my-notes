@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
+import { Icone } from './icones'
 import { deplacer, lireLiensEntrants, listerPartages, type LienEntrant, type Noeud, type Partage, type ResultatDeplacement } from './api'
 import { destinationsPossibles } from './arbre'
 import { estDans, estMarkdown, joindre, nomDe, parentDe, sansExtensionMd, verifierNom } from './chemins'
@@ -461,7 +462,7 @@ export function AvertissementPartages({
 
 // --- Menu d'actions d'un élément (feuille d'actions, utilisable au doigt) ------------
 
-export type ActionMenu = 'renommer' | 'deplacer' | 'corbeille' | 'favori' | 'alphabetique' | 'partager'
+export type ActionMenu = 'renommer' | 'deplacer' | 'corbeille' | 'favori' | 'alphabetique' | 'partager' | 'nouvelOnglet' | 'aCote'
 
 interface PropsMenu {
   noeud: Noeud
@@ -473,9 +474,13 @@ interface PropsMenu {
   ordreManuel: boolean
   /** Partage activé sur le serveur (action « Partager… » pour les notes). */
   partage?: boolean
+  /** Onglets multiples : « Ouvrir dans un nouvel onglet » (fichiers). */
+  nouvelOnglet?: boolean
+  /** Vue partagée possible (grand écran) : « Ouvrir à côté » (fichiers). */
+  aCote?: boolean
 }
 
-export function MenuActions({ noeud, onChoix, onFermer, favori, ordreManuel, partage = false }: PropsMenu) {
+export function MenuActions({ noeud, onChoix, onFermer, favori, ordreManuel, partage = false, nouvelOnglet = false, aCote = false }: PropsMenu) {
   const nom = noeud.type === 'fichier' ? sansExtensionMd(nomDe(noeud.chemin)) : noeud.nom
   const t = useT()
   return (
@@ -489,26 +494,44 @@ export function MenuActions({ noeud, onChoix, onFermer, favori, ordreManuel, par
       }
     >
       <div className="menu-actions">
-        <button type="button" className="secondaire" onClick={() => onChoix('favori')}>
-          {favori ? '★ ' + t('dialogues.retirerFavoris') : '☆ ' + t('dialogues.ajouterFavoris')}
+        {nouvelOnglet && noeud.type === 'fichier' && (
+          <button type="button" className="secondaire avec-icone" onClick={() => onChoix('nouvelOnglet')}>
+            <Icone nom="nouvel-onglet" />
+            {t('dialogues.ouvrirNouvelOnglet')}
+          </button>
+        )}
+        {aCote && noeud.type === 'fichier' && (
+          <button type="button" className="secondaire avec-icone" onClick={() => onChoix('aCote')}>
+            <Icone nom="scinder" />
+            {t('dialogues.ouvrirACote')}
+          </button>
+        )}
+        <button type="button" className="secondaire avec-icone" onClick={() => onChoix('favori')}>
+          <Icone nom={favori ? 'etoile-barree' : 'etoile'} />
+          {favori ? t('dialogues.retirerFavoris') : t('dialogues.ajouterFavoris')}
         </button>
         {ordreManuel && (
-          <button type="button" className="secondaire" onClick={() => onChoix('alphabetique')}>
+          <button type="button" className="secondaire avec-icone" onClick={() => onChoix('alphabetique')}>
+            <Icone nom="ordre" />
             {t('dialogues.ordreAlphabetique')}
           </button>
         )}
         {partage && noeud.type === 'fichier' && estMarkdown(noeud.chemin) && (
-          <button type="button" className="secondaire" onClick={() => onChoix('partager')}>
+          <button type="button" className="secondaire avec-icone" onClick={() => onChoix('partager')}>
+            <Icone nom="partager" />
             {t('dialogues.partager')}
           </button>
         )}
-        <button type="button" className="secondaire" onClick={() => onChoix('renommer')}>
+        <button type="button" className="secondaire avec-icone" onClick={() => onChoix('renommer')}>
+          <Icone nom="renommer" />
           {t('dialogues.renommer')}
         </button>
-        <button type="button" className="secondaire" onClick={() => onChoix('deplacer')}>
+        <button type="button" className="secondaire avec-icone" onClick={() => onChoix('deplacer')}>
+          <Icone nom="deplacer" />
           {t('dialogues.deplacer')}
         </button>
-        <button type="button" className="secondaire danger-texte" onClick={() => onChoix('corbeille')}>
+        <button type="button" className="secondaire danger-texte avec-icone" onClick={() => onChoix('corbeille')}>
+          <Icone nom="corbeille" />
           {t('dialogues.mettreCorbeille')}
         </button>
       </div>

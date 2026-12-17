@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react'
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type DragEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react'
 import {
   cocherCase,
   creerDossier,
@@ -70,10 +70,60 @@ import { MenuUtilisateur } from './MenuUtilisateur'
 import { Recherche } from './Recherche'
 import { deplacerMemoiresNotes, VueFichier } from './VueFichier'
 import { useT } from './i18n'
+import { panneauDuFocus } from './focus'
+import { BoutonIcone, Icone } from './icones'
+import { Infobulles } from './Infobulles'
+import { BarreOnglets, TYPE_ONGLET } from './BarreOnglets'
+import {
+  activer as activerOnglet,
+  bornerRatio,
+  cheminActif,
+  cheminsAffiches,
+  deplacer as deplacerOnglet,
+  ecrireOnglets,
+  epingler as epinglerOnglet,
+  ouvrirACote,
+  etatInitial,
+  fermer as fermerOnglet,
+  fermerSi,
+  fusionner,
+  lireOnglets,
+  ongletActifDe,
+  ouvrir as ouvrirOnglet,
+  panneauActif,
+  renommer as renommerOnglets,
+  revenir as revenirOnglet,
+  scinder,
+  unSeulOnglet,
+  useOngletsMultiples,
+  type Disposition,
+  type EtatOnglets,
+} from './ongletsNotes'
+import type { Enregistreur as TypeEnregistreur } from './enregistreur'
 
 const CLE_REPLIE = 'notes.listeMasquee'
 /** Même seuil que la feuille de style : en dessous, la liste devient un tiroir. */
 const PETIT_ECRAN = '(max-width: 799px)'
+
+/** En dessous : pas de vue partagée, barre d'onglets compacte. */
+const ECRAN_ETROIT = '(max-width: 899px)'
+/** Écran tactile sans souris : un appui ouvre la note comme avant (pas d'onglet d'aperçu). */
+const ECRAN_TACTILE = '(hover: none) and (pointer: coarse)'
+
+function useMedia(requete: string): boolean {
+  return useSyncExternalStore(
+    (f) => {
+      const m = window.matchMedia(requete)
+      m.addEventListener('change', f)
+      return () => m.removeEventListener('change', f)
+    },
+    () => window.matchMedia(requete).matches,
+    () => false,
+  )
+}
+
+/** Où un onglet glissé sur une note serait déposé. */
+type ZoneDepot = 'droite' | 'bas' | 'centre'
 
 const CLE_LARGEUR = 'notes.largeurListe'
 const LARGEUR_DEFAUT = 300
@@ -130,16 +180,55 @@ export function Espace({ utilisateur, onDeconnecte, bandeau }: Props) {
   const [erreurArbre, setErreurArbre] = useState('')
   const [deplies, setDeplies] = useState<Set<string>>(lireDeplies)
   const [dossierSel, setDossierSel] = useState('')
-  const [ouvert, setOuvertEtat] = useState<string | null>(() => depuisAncre(location.hash))
-  const ouvertRef = useRef(ouvert)
-  const [generation, setGeneration] = useState(0)
+  const ongletsActives = useOngletsMultiples()
+  const etroit = useMedia(ECRAN_ETROIT)
+  const [onglets, setOngletsEtat] = useState<EtatOnglets>(() => {
+    const ancre = depuisAncre(location.hash)
+    let e = (ongletsActives ? lireOnglets() : null) ?? etatInitial(null)
+    if (ancre !== null) e = ouvrirOnglet(e, ancre, { nouvel: ongletsActives })
+    if (!ongletsActives) e = unSeulOnglet(e)
+    else if (window.matchMedia(ECRAN_ETROIT).matches) e = fusionner(e)
+    return e
+  })
+  /** Copie synchrone de l'état des onglets (les actions asynchrones partent toujours du dernier). */
+  const ongletsRef = useRef(onglets)
+  const majOnglets = useCallback((f: (e: EtatOnglets) => EtatOnglets) => {
+    const n = f(ongletsRef.current)
+    if (n === ongletsRef.current) return
+    ongletsRef.current = n
+    setOngletsEtat(n)
+  }, [])
+  /** Fichier affiché dans le panneau actif. */
+  const ouvert = cheminActif(onglets)
+  /** Rechargement forcé depuis le disque, par fichier (liens réécrits, case cochée…). */
+  const [generations, setGenerations] = useState<Record<string, number>>({})
+  const recharger = (chemins: readonly string[]) =>
+    setGenerations((g) => {
+      const n = { ...g }
+      for (const c of chemins) n[c] = (n[c] ?? 0) + 1
+      return n
+    })
+  /** Onglet en cours de glisser (vue partagée) et zone de dépôt survolée. */
+  const [ongletGlisse, setOngletGlisse] = useState<string | null>(null)
+  const [depot, setDepot] = useState<{ panneau: string; zone: ZoneDepot } | null>(null)
+  const panneauxRef = useRef<HTMLDivElement>(null)
   const [tiroir, setTiroir] = useState(false)
   const [replie, setReplie] = useState(lireReplie)
   const [largeur, setLargeur] = useState(lireLargeur)
   const appliRef = useRef<HTMLDivElement>(null)
   const [dialogue, setDialogue] = useState<ReactNode>(null)
   const [avis, setAvis] = useState('')
-  const enrRef = useRef<Enregistreur | null>(null)
+  /** Enregistreur de la note affichée dans chaque panneau. */
+  const enrRefs = useRef(new Map<string, { current: TypeEnregistreur | null }>())
+  const refEnr = (panneau: string) => {
+    let r = enrRefs.current.get(panneau)
+    if (!r) {
+      r = { current: null }
+      enrRefs.current.set(panneau, r)
+    }
+    return r
+  }
+  const enregistreurs = () => [...enrRefs.current.values()].map((r) => r.current).filter((e): e is Enregistreur => e !== null)
   const fichiersRef = useRef<string[]>([])
   const [infos, setInfos] = useState<Infos | null>(null)
   /** Partage proposé sauf si le serveur l'a désactivé (NOTES_PARTAGE=0). */
@@ -166,13 +255,6 @@ export function Espace({ utilisateur, onDeconnecte, bandeau }: Props) {
     return res
   }, [racine])
 
-  // Fichier ouvert avant le fichier courant (bouton « Fermer » d'un diagramme).
-  const precedentRef = useRef<string | null>(null)
-  const definirOuvert = (c: string | null) => {
-    if (c !== ouvertRef.current) precedentRef.current = ouvertRef.current
-    ouvertRef.current = c
-    setOuvertEtat(c)
-  }
   const fermerDialogue = () => setDialogue(null)
 
   const rechargerArbre = useCallback(() => {
@@ -214,6 +296,21 @@ export function Espace({ utilisateur, onDeconnecte, bandeau }: Props) {
     if (ouvert !== null) setRecents((r) => ajouterRecent(r, ouvert))
   }, [ouvert])
 
+  // Onglets mémorisés sur cet appareil (effacés à la déconnexion).
+  useEffect(() => ecrireOnglets(onglets), [onglets])
+  // Réglage désactivé : une seule note ; téléphone : un seul panneau.
+  useEffect(() => {
+    if (!ongletsActives) majOnglets(unSeulOnglet)
+    else if (etroit) majOnglets(fusionner)
+  }, [ongletsActives, etroit, majOnglets])
+  // Adresse de la page : fichier du panneau actif (#/dossier/note.md).
+  useEffect(() => {
+    const voulu = ouvert === null ? '' : versAncre(ouvert)
+    if (location.hash === voulu) return
+    if (ouvert === null) history.replaceState(null, '', adresseSansAncre())
+    else history.pushState(null, '', voulu)
+  }, [ouvert])
+
   useEffect(() => {
     try {
       localStorage.setItem(CLE_REPLIE, replie ? '1' : '0')
@@ -252,6 +349,49 @@ export function Espace({ utilisateur, onDeconnecte, bandeau }: Props) {
     poignee.addEventListener('pointercancel', fin)
   }
 
+  // Séparateur de la vue partagée : part du premier panneau (variables CSS posées en JS).
+  useEffect(() => {
+    const el = panneauxRef.current
+    if (!el) return
+    el.style.setProperty('--part-1', String(onglets.ratio))
+    el.style.setProperty('--part-2', String(1 - onglets.ratio))
+  }, [onglets.ratio, onglets.panneaux.length])
+
+  const redimensionnerPanneaux = (e: ReactPointerEvent<HTMLDivElement>) => {
+    if (e.button !== 0) return
+    const conteneur = panneauxRef.current
+    if (!conteneur) return
+    e.preventDefault()
+    const poignee = e.currentTarget
+    poignee.setPointerCapture(e.pointerId)
+    const cote = ongletsRef.current.disposition === 'cote'
+    const bouger = (ev: PointerEvent) => {
+      const r = conteneur.getBoundingClientRect()
+      const ratio = cote ? (ev.clientX - r.left) / Math.max(1, r.width) : (ev.clientY - r.top) / Math.max(1, r.height)
+      majOnglets((x) => ({ ...x, ratio: bornerRatio(ratio) }))
+    }
+    const fin = () => {
+      poignee.removeEventListener('pointermove', bouger)
+      poignee.removeEventListener('pointerup', fin)
+      poignee.removeEventListener('pointercancel', fin)
+      document.body.classList.remove('redimensionnement', 'redimensionnement-vertical')
+    }
+    document.body.classList.add(cote ? 'redimensionnement' : 'redimensionnement-vertical')
+    poignee.addEventListener('pointermove', bouger)
+    poignee.addEventListener('pointerup', fin)
+    poignee.addEventListener('pointercancel', fin)
+  }
+
+  /** Zone survolée par un onglet glissé : bord droit (quart), bas (quart), sinon centre. */
+  const zoneSous = (e: DragEvent<HTMLElement>): ZoneDepot => {
+    const r = e.currentTarget.getBoundingClientRect()
+    const x = (e.clientX - r.left) / Math.max(1, r.width)
+    const y = (e.clientY - r.top) / Math.max(1, r.height)
+    if (x > 0.75) return 'droite'
+    if (y > 0.75) return 'bas'
+    return 'centre'
+  }
+
   // Petit écran : le bouton ouvre le tiroir ; grand écran : il masque ou affiche la liste.
   const basculerListe = () => {
     if (window.matchMedia(PETIT_ECRAN).matches) setTiroir((t) => !t)
@@ -280,8 +420,8 @@ export function Espace({ utilisateur, onDeconnecte, bandeau }: Props) {
    * Enregistre la note ouverte avant de la quitter. Si c'est impossible
    * (conflit, erreur réseau), demande à l'utilisateur. Renvoie vrai pour continuer.
    */
-  const quitterNote = useCallback(async (): Promise<boolean> => {
-    const enr = enrRef.current
+  const quitterNote = useCallback(async (panneau?: string): Promise<boolean> => {
+    const enr = enrRefs.current.get(panneau ?? ongletsRef.current.actif)?.current
     if (!enr || (await enr.vider())) return true
     return new Promise<boolean>((resoudre) => {
       setDialogue(
@@ -305,23 +445,83 @@ export function Espace({ utilisateur, onDeconnecte, bandeau }: Props) {
     })
   }, [t])
 
-  /** Note qu'on vient de créer : son éditeur prendra le focus (voir VueFichier). */
+  /** Toutes les notes affichées : enregistrées avant de quitter (déconnexion). */
+  const quitterTout = useCallback(async (): Promise<boolean> => {
+    for (const p of ongletsRef.current.panneaux) if (!(await quitterNote(p.id))) return false
+    return true
+  }, [quitterNote])
+
+  /**
+   * Change les onglets ; chaque panneau dont la note affichée change l'enregistre
+   * d'abord (sinon, demande). Renvoie faux si l'utilisateur reste sur sa note.
+   */
+  const appliquer = useCallback(
+    async (f: (e: EtatOnglets) => EtatOnglets): Promise<boolean> => {
+      const avant = ongletsRef.current
+      const apres = f(avant)
+      if (apres === avant) return true
+      for (const p of avant.panneaux) {
+        const a = ongletActifDe(p)
+        if (!a) continue
+        const np = apres.panneaux.find((x) => x.id === p.id)
+        const b = np ? ongletActifDe(np) : null
+        if (b && b.id === a.id && b.chemin === a.chemin) continue
+        if (!(await quitterNote(p.id))) return false
+        // Frappes arrivées pendant l'enregistrement : on refait un tour (borné) avant de
+        // changer d'onglet ; celles qui arriveraient encore sont écrites à la fermeture
+        // de la note (Enregistreur.fermer), jamais jetées.
+        for (let tour = 0; tour < 3 && enrRefs.current.get(p.id)?.current?.nonEnregistre; tour++) {
+          if (!(await quitterNote(p.id))) return false
+        }
+      }
+      majOnglets(f)
+      return true
+    },
+    [quitterNote, majOnglets],
+  )
+
+  /**
+   * Note qu'on vient de créer : son éditeur prendra le focus (voir VueFichier), une
+   * seule fois, dans le panneau actif seulement (pas dans l'autre panneau ni lors
+   * d'un rechargement ou d'une vue partagée ouverte ensuite sur la même note).
+   */
   const focusNouveau = useRef<string | null>(null)
+  useEffect(() => {
+    // Après le montage des vues de ce rendu (les effets des enfants passent avant).
+    if (focusNouveau.current !== null && cheminActif(onglets) === focusNouveau.current) focusNouveau.current = null
+  }, [onglets])
+  const ongletsActivesRef = useRef(ongletsActives)
+  ongletsActivesRef.current = ongletsActives
+  /**
+   * Ouvre un fichier dans le panneau actif ; `nouvel` : dans un nouvel onglet (si activés).
+   * `mode` (onglets façon VS Code, sur ordinateur) : « liste » = clic simple dans la
+   * liste, onglet d'aperçu réutilisé au clic suivant ; « permanent » = double-clic.
+   */
   const ouvrir = useCallback(
-    async (c: string) => {
+    async (c: string, nouvel = false, mode?: 'liste' | 'permanent') => {
       setTiroir(false)
       if (c !== focusNouveau.current) focusNouveau.current = null
-      if (c === ouvertRef.current) return
-      if (!(await quitterNote())) return
-      definirOuvert(c)
-      history.pushState(null, '', versAncre(c))
+      const multiples = ongletsActivesRef.current
+      // Tactile : un appui garde le comportement habituel (pas d'onglet d'aperçu).
+      const apercu = multiples && mode !== undefined && !nouvel && !window.matchMedia(ECRAN_TACTILE).matches
+      await appliquer((e) =>
+        ouvrirOnglet(e, c, {
+          nouvel: nouvel && multiples,
+          temporaire: apercu && mode === 'liste',
+          epingler: apercu && mode === 'permanent',
+        }),
+      )
     },
-    [quitterNote],
+    [appliquer],
   )
+  /** Clic simple dans la liste, la recherche ou les raccourcis. */
+  const ouvrirDepuisListe = (c: string, nouvel?: boolean) => void ouvrir(c, nouvel, 'liste')
+  /** Double-clic : la note s'ouvre (ou reste) dans un onglet permanent. */
+  const ouvrirPermanent = (c: string) => void ouvrir(c, false, 'permanent')
 
   /** Ouvre la cible d'un lien ; si elle n'existe pas, propose de créer la note. */
   const ouvrirCible = useCallback(
-    async (cible: string, depuis: string) => {
+    async (cible: string, depuis: string, nouvel = false) => {
       let chemin: string | null
       try {
         chemin = await resoudreLien(cible, depuis)
@@ -330,7 +530,7 @@ export function Espace({ utilisateur, onDeconnecte, bandeau }: Props) {
         return
       }
       if (chemin) {
-        await ouvrir(chemin)
+        await ouvrir(chemin, nouvel)
         return
       }
       // Note absente : créée à côté de la note d'origine, ou depuis la racine
@@ -354,7 +554,7 @@ export function Espace({ utilisateur, onDeconnecte, bandeau }: Props) {
             fermerDialogue()
             void rechargerArbre()
             focusNouveau.current = nouveau
-            await ouvrir(nouveau)
+            await ouvrir(nouveau, nouvel)
           }}
         >
           <p>{t('espace.noteAbsente', { cible, dossier: libelleDossier(parentDe(nouveau)) })}</p>
@@ -364,36 +564,40 @@ export function Espace({ utilisateur, onDeconnecte, bandeau }: Props) {
     [ouvrir, rechargerArbre, t],
   )
 
-  const fermerNote = () => {
-    definirOuvert(null)
-    history.replaceState(null, '', adresseSansAncre())
+  /** Ferme l'onglet actif du panneau qui a le focus (sinon du panneau actif). */
+  const fermerOngletActif = () => {
+    const e = ongletsRef.current
+    const id = panneauDuFocus()
+    const p = e.panneaux.find((x) => x.id === id) ?? panneauActif(e)
+    if (p.actif) void appliquer((e) => fermerOnglet(e, p.id, p.actif!))
   }
 
   // Bouton « précédent » du navigateur ou adresse modifiée à la main.
   useEffect(() => {
     const surNavigation = () => {
       const c = depuisAncre(location.hash)
-      if (c === ouvertRef.current) return
-      void quitterNote().then((ok) => {
-        if (ok) definirOuvert(c)
-        else history.replaceState(null, '', ouvertRef.current ? versAncre(ouvertRef.current) : adresseSansAncre())
+      const actuel = cheminActif(ongletsRef.current)
+      if (c === actuel) return
+      const p = panneauActif(ongletsRef.current)
+      void appliquer((e) => (c === null ? (p.actif ? fermerOnglet(e, p.id, p.actif) : e) : ouvrirOnglet(e, c))).then((ok) => {
+        if (!ok) history.replaceState(null, '', actuel ? versAncre(actuel) : adresseSansAncre())
       })
     }
     window.addEventListener('popstate', surNavigation)
     return () => window.removeEventListener('popstate', surNavigation)
-  }, [quitterNote])
+  }, [appliquer])
 
   // Quitter la page ou passer à une autre application (iPhone) : enregistrer tout de suite.
   useEffect(() => {
     const avantDeQuitter = (e: BeforeUnloadEvent) => {
-      const enr = enrRef.current
-      if (enr?.nonEnregistre) {
-        void enr.vider()
+      const enCours = enregistreurs().filter((enr) => enr.nonEnregistre)
+      if (enCours.length > 0) {
+        for (const enr of enCours) void enr.vider()
         e.preventDefault()
       }
     }
     const visibilite = () => {
-      if (document.visibilityState === 'hidden') void enrRef.current?.vider()
+      if (document.visibilityState === 'hidden') for (const enr of enregistreurs()) void enr.vider()
     }
     window.addEventListener('beforeunload', avantDeQuitter)
     document.addEventListener('visibilitychange', visibilite)
@@ -403,11 +607,10 @@ export function Espace({ utilisateur, onDeconnecte, bandeau }: Props) {
     }
   }, [])
 
-  /** À appeler avant une opération qui peut toucher la note ouverte. */
+  /** À appeler avant une opération qui peut toucher les notes affichées (tous les panneaux). */
   const enregistrerNoteOuverte = async () => {
-    const enr = enrRef.current
-    if (enr && !(await enr.vider())) {
-      throw new Error(t('espace.noteOuverteNonEnregistree'))
+    for (const enr of enregistreurs()) {
+      if (!(await enr.vider())) throw new Error(t('espace.noteOuverteNonEnregistree'))
     }
   }
 
@@ -517,12 +720,12 @@ export function Espace({ utilisateur, onDeconnecte, bandeau }: Props) {
 
   /** Coche une tâche depuis la liste des tâches ; la note ouverte est enregistrée avant et rechargée après. */
   const cocherDepuisListe = async (t: Tache, cochee: boolean) => {
-    const touche = ouvertRef.current === t.chemin
+    const touche = cheminsAffiches(ongletsRef.current).includes(t.chemin)
     if (touche) await enregistrerNoteOuverte()
     try {
       await cocherCase(t.chemin, t.ligne, t.texte, cochee)
     } finally {
-      if (touche) setGeneration((g) => g + 1)
+      if (touche) recharger([t.chemin])
     }
   }
 
@@ -629,18 +832,14 @@ export function Espace({ utilisateur, onDeconnecte, bandeau }: Props) {
     void rechargerPrefs()
     setDeplies((d) => deplacerDeplies(d, de, vers))
     setDossierSel((s) => remplacerPrefixe(s, de, vers) ?? s)
-    const o = ouvertRef.current
-    if (o !== null) {
-      const nouveau = remplacerPrefixe(o, de, vers)
-      if (nouveau !== null) {
-        definirOuvert(nouveau)
-        history.replaceState(null, '', versAncre(nouveau))
-        setGeneration((g) => g + 1)
-      } else if (modifies.some((f) => f.chemin === o)) {
-        // Les liens de la note ouverte ont été réécrits : on recharge sa nouvelle version.
-        setGeneration((g) => g + 1)
-      }
-    }
+    // Les onglets suivent le fichier (la vue, dont la clé contient le chemin, se recharge).
+    const actifAvant = cheminActif(ongletsRef.current)
+    majOnglets((e) => renommerOnglets(e, de, vers))
+    const actifApres = cheminActif(ongletsRef.current)
+    if (actifApres !== null && actifApres !== actifAvant) history.replaceState(null, '', versAncre(actifApres))
+    // Les liens des notes affichées ont été réécrits : on recharge leur nouvelle version.
+    const affiches = cheminsAffiches(ongletsRef.current)
+    recharger(modifies.map((f) => f.chemin).filter((c) => affiches.includes(c)))
     const n = modifies.length
     setAvis(n > 0 ? t('espace.termineLiens', { n }) : t('espace.termine'))
     if (resultat.echecs.length > 0 || resultat.nonAnalysees.length > 0) {
@@ -672,11 +871,12 @@ export function Espace({ utilisateur, onDeconnecte, bandeau }: Props) {
         danger
         onFermer={fermerDialogue}
         onConfirmer={async () => {
-          const touche = ouvertRef.current !== null && estDans(ouvertRef.current, n.chemin)
+          const touche = cheminsAffiches(ongletsRef.current).some((c) => estDans(c, n.chemin))
           if (touche) await enregistrerNoteOuverte()
           const dest = await mettreALaCorbeille(n.chemin)
           fermerDialogue()
-          if (touche) fermerNote()
+          // Ses onglets se ferment (la note a quitté le dossier des notes).
+          majOnglets((e) => fermerSi(e, (c) => estDans(c, n.chemin)))
           // Le dossier courant (« Dans : … ») ne peut pas rester un dossier parti à la corbeille.
           setDossierSel((s) => (s !== '' && estDans(s, n.chemin) ? parentDe(n.chemin) : s))
           setRecents((r) => r.filter((c) => !estDans(c, n.chemin)))
@@ -704,8 +904,20 @@ export function Espace({ utilisateur, onDeconnecte, bandeau }: Props) {
         favori={favori}
         ordreManuel={n.type === 'dossier' && (listeOrdre(prefs.ordre, n.chemin)?.length ?? 0) > 0}
         partage={partageActif}
+        nouvelOnglet={ongletsActives}
+        aCote={ongletsActives && !etroit}
         onFermer={fermerDialogue}
         onChoix={(a: ActionMenu) => {
+          if (a === 'nouvelOnglet') {
+            fermerDialogue()
+            void ouvrir(n.chemin, true)
+            return
+          }
+          if (a === 'aCote') {
+            fermerDialogue()
+            void appliquer((e) => ouvrirACote(e, n.chemin))
+            return
+          }
           if (a === 'favori') {
             fermerDialogue()
             modifierPrefs((p) => ({
@@ -781,7 +993,7 @@ export function Espace({ utilisateur, onDeconnecte, bandeau }: Props) {
   }
 
   const deconnecter = async () => {
-    if (!(await quitterNote())) return
+    if (!(await quitterTout())) return
     try {
       await seDeconnecter()
       // Ne pas laisser de noms de notes dans ce navigateur après la déconnexion.
@@ -793,8 +1005,8 @@ export function Espace({ utilisateur, onDeconnecte, bandeau }: Props) {
   }
 
   // Raccourcis clavier globaux. Une référence garde les dernières versions des actions.
-  const actions = useRef({ nouvelleNote, nouveauDossier, basculerListe, noteDuJour })
-  actions.current = { nouvelleNote, nouveauDossier, basculerListe, noteDuJour }
+  const actions = useRef({ nouvelleNote, nouveauDossier, basculerListe, noteDuJour, fermerOngletActif })
+  actions.current = { nouvelleNote, nouveauDossier, basculerListe, noteDuJour, fermerOngletActif }
   useEffect(() => {
     const touche = (e: KeyboardEvent) => {
       if (e.defaultPrevented || e.isComposing) return
@@ -821,6 +1033,12 @@ export function Espace({ utilisateur, onDeconnecte, bandeau }: Props) {
         e.preventDefault()
         if (document.querySelector('[role="dialog"]')) return
         void actions.current.noteDuJour()
+      } else if (!e.shiftKey && e.code === 'KeyW' && ((mod && !e.altKey) || (e.altKey && !mod))) {
+        // Ctrl+W (application installée : le navigateur se le réserve dans un onglet) ou Alt+W :
+        // ferme l'onglet de note actif.
+        if (!ongletsActivesRef.current || document.querySelector('[role="dialog"]')) return
+        e.preventDefault()
+        actions.current.fermerOngletActif()
       }
     }
     window.addEventListener('keydown', touche)
@@ -846,6 +1064,11 @@ export function Espace({ utilisateur, onDeconnecte, bandeau }: Props) {
               [t('raccourcis.altMajN'), t('espace.nouveauDossier')],
               ['Alt + J', t('raccourcis.noteDuJour')],
               ['Ctrl + \\', t('raccourcis.masquerListe')],
+              ['Alt + W', t('raccourcis.fermerOnglet')],
+              [t('raccourcis.doubleClic'), t('raccourcis.ongletPermanent')],
+              ['Alt + M', t('raccourcis.modeSource')],
+              [t('raccourcis.ctrlClicListe'), t('raccourcis.nouvelOnglet')],
+              ['Ctrl + Maj + E', t('raccourcis.texteRiche')],
               [t('raccourcis.slash'), t('raccourcis.menuInsertion')],
               ['[[', t('raccourcis.lienNote')],
               [t('raccourcis.ctrlClic'), t('raccourcis.ouvrirLiee')],
@@ -867,18 +1090,16 @@ export function Espace({ utilisateur, onDeconnecte, bandeau }: Props) {
   return (
     <div className="appli" ref={appliRef}>
       <header className="barre">
-        <button
-          type="button"
-          className="icone bouton-tiroir"
-          aria-label={listeVisible ? t('espace.masquerListe') : t('espace.afficherListe')}
-          title={listeVisible ? t('espace.masquerListe') : t('espace.afficherListe')}
+        <BoutonIcone
+          icone="panneau"
+          taille={20}
+          libelle={listeVisible ? t('espace.masquerListe') : t('espace.afficherListe')}
+          className="bouton-tiroir"
           aria-expanded={listeVisible}
           onClick={basculerListe}
-        >
-          ☰
-        </button>
+        />
         <span className="titre">Notes</span>
-        <Recherche onOuvrir={(c) => void ouvrir(c)} dossiers={dossiersRecherche} />
+        <Recherche onOuvrir={ouvrirDepuisListe} dossiers={dossiersRecherche} />
         <MenuUtilisateur
           utilisateur={utilisateur}
           onDeconnecter={() => void deconnecter()}
@@ -891,21 +1112,10 @@ export function Espace({ utilisateur, onDeconnecte, bandeau }: Props) {
       {bandeau}
       <div className="corps">
         <nav className={`lateral${tiroir ? ' ouvert' : ''}${replie ? ' replie' : ''}`} aria-label={t('espace.dossiersEtNotes')}>
-          <div className="outils">
-            <button type="button" className="secondaire" onClick={nouvelleNote}>
-              {t('espace.nouvelleNote')}
-            </button>
-            <button type="button" className="secondaire" onClick={nouveauDossier}>
-              {t('espace.nouveauDossier')}
-            </button>
-            <button
-              type="button"
-              className="secondaire"
-              onClick={() => void noteDuJour()}
-              title={t('espace.aujourdhuiTitre')}
-            >
-              {t('espace.aujourdhui')}
-            </button>
+          <div className="outils" role="toolbar" aria-label={t('espace.outils')}>
+            <BoutonIcone icone="note-plus" libelle={t('espace.nouvelleNoteRaccourci')} onClick={nouvelleNote} />
+            <BoutonIcone icone="dossier-plus" libelle={t('espace.nouveauDossierRaccourci')} onClick={nouveauDossier} />
+            <BoutonIcone icone="calendrier" libelle={t('espace.aujourdhuiTitre')} onClick={() => void noteDuJour()} />
           </div>
           <div className="dossier-courant discret">
             <span>{t('espace.dans', { dossier: libelleDossier(dossierSel) })}</span>
@@ -934,13 +1144,14 @@ export function Espace({ utilisateur, onDeconnecte, bandeau }: Props) {
               chemins={prefs.favoris}
               ouvert={ouvert}
               existe={(c) => existants.has(c)}
-              onOuvrir={(c) => {
+              onOuvrir={(c, nouvel) => {
                 const n = racine ? trouver(racine, c) : null
                 if (n?.type === 'dossier') {
                   setDossierSel(c)
                   setDeplies((d) => new Set([...d, ...ancetres(c), c]))
-                } else void ouvrir(c)
+                } else ouvrirDepuisListe(c, nouvel)
               }}
+              onOuvrirPermanent={ouvrirPermanent}
             />
             <SectionRaccourcis
               titre={t('espace.recents')}
@@ -948,7 +1159,8 @@ export function Espace({ utilisateur, onDeconnecte, bandeau }: Props) {
               chemins={recents.filter((c) => c !== ouvert).slice(0, 5)}
               ouvert={ouvert}
               existe={(c) => existants.has(c)}
-              onOuvrir={(c) => void ouvrir(c)}
+              onOuvrir={ouvrirDepuisListe}
+              onOuvrirPermanent={ouvrirPermanent}
             />
             <Arborescence
               racine={racineAffichee}
@@ -957,7 +1169,8 @@ export function Espace({ utilisateur, onDeconnecte, bandeau }: Props) {
               dossierSel={dossierSel}
               onBasculer={basculer}
               onDeplier={(c) => setDeplies((d) => (d.has(c) ? d : new Set([...d, c])))}
-              onOuvrir={(c) => void ouvrir(c)}
+              onOuvrir={ouvrirDepuisListe}
+              onOuvrirPermanent={ouvrirPermanent}
               onMenu={menu}
               onDeposer={deposer}
             />
@@ -966,7 +1179,7 @@ export function Espace({ utilisateur, onDeconnecte, bandeau }: Props) {
           <div className="pied-lateral">
             <button
               type="button"
-              className="lien"
+              className="lien avec-icone"
               onClick={() =>
                 setDialogue(
                   <Corbeille
@@ -980,13 +1193,13 @@ export function Espace({ utilisateur, onDeconnecte, bandeau }: Props) {
                 )
               }
             >
-              🗑 {t('espace.corbeille')}
+              <Icone nom="corbeille" /> {t('espace.corbeille')}
             </button>
-            <button type="button" className="lien" onClick={() => etiquettes()}>
-              # {t('espace.etiquettes')}
+            <button type="button" className="lien avec-icone" onClick={() => etiquettes()}>
+              <Icone nom="etiquette" /> {t('espace.etiquettes')}
             </button>
-            <button type="button" className="lien" onClick={taches}>
-              ☑ {t('espace.taches')}
+            <button type="button" className="lien avec-icone" onClick={taches}>
+              <Icone nom="taches" /> {t('espace.taches')}
             </button>
           </div>
         </nav>
@@ -1013,46 +1226,162 @@ export function Espace({ utilisateur, onDeconnecte, bandeau }: Props) {
         )}
         {tiroir && <div className="voile" onClick={() => setTiroir(false)} />}
         <main className="zone">
-          {ouvert === null ? (
-            <div className="accueil">
-              <p>{t('espace.accueil')}</p>
-              <button
-                type="button"
-                className={`bouton-tiroir-accueil secondaire${replie ? ' visible' : ''}`}
-                onClick={() => {
-                  setTiroir(true)
-                  setReplie(false)
-                }}
-              >
-                {t('espace.afficherListe')}
-              </button>
-            </div>
-          ) : (
-            <VueFichier
-              key={ouvert}
-              chemin={ouvert}
-              focusEditeur={focusNouveau.current === ouvert}
-              generation={generation}
-              enregistreurRef={enrRef}
-              onArbreModifie={() => void rechargerArbre()}
-              onAvis={setAvis}
-              onOuvrir={(c) => void ouvrir(c)}
-              onOuvrirCible={(c, d) => void ouvrirCible(c, d)}
-              fichiers={() => fichiersRef.current}
-              infos={infos}
-              onEtiquette={(nom) => etiquettes(nom)}
-              onFermer={() => {
-                const p = precedentRef.current
-                if (p !== null && p !== ouvert) void ouvrir(p)
-                else void quitterNote().then((ok) => ok && fermerNote())
-              }}
-            />
-          )}
-          {ouvert !== null && estMarkdown(ouvert) && (
-            <LiensEntrants chemin={ouvert} generation={tourArbre + generation} onOuvrir={(c) => void ouvrir(c)} />
-          )}
+          <div
+            className={`panneaux ${onglets.disposition}${onglets.panneaux.length > 1 ? ' scinde' : ''}`}
+            ref={panneauxRef}
+          >
+            {onglets.panneaux.map((p, i) => {
+              const o = ongletActifDe(p)
+              const actif = p.id === onglets.actif
+              return (
+                <Fragment key={p.id}>
+                  {i === 1 && (
+                    <div
+                      className="separateur-panneaux"
+                      role="separator"
+                      aria-orientation={onglets.disposition === 'cote' ? 'vertical' : 'horizontal'}
+                      aria-label={t('onglets.separateur')}
+                      aria-valuemin={20}
+                      aria-valuemax={80}
+                      aria-valuenow={Math.round(onglets.ratio * 100)}
+                      tabIndex={0}
+                      data-infobulle={t('onglets.separateur')}
+                      onPointerDown={redimensionnerPanneaux}
+                      onDoubleClick={() => majOnglets((e) => ({ ...e, ratio: 0.5 }))}
+                      onKeyDown={(e) => {
+                        const moins = e.key === 'ArrowLeft' || e.key === 'ArrowUp'
+                        const plus = e.key === 'ArrowRight' || e.key === 'ArrowDown'
+                        if (!moins && !plus) return
+                        e.preventDefault()
+                        majOnglets((x) => ({ ...x, ratio: bornerRatio(x.ratio + (moins ? -0.05 : 0.05)) }))
+                      }}
+                    />
+                  )}
+                  <section
+                    className={`panneau${actif ? ' actif' : ''}`}
+                    data-panneau={p.id}
+                    aria-label={onglets.panneaux.length > 1 ? t(i === 0 ? 'onglets.panneau1' : 'onglets.panneau2') : undefined}
+                    onPointerDownCapture={() => majOnglets((e) => activerOnglet(e, p.id))}
+                    onFocusCapture={() => majOnglets((e) => activerOnglet(e, p.id))}
+                  >
+                    {ongletsActives && p.onglets.length > 0 && (
+                      <BarreOnglets
+                        panneau={p}
+                        actif={actif && onglets.panneaux.length > 1}
+                        onActiver={(id) => void appliquer((e) => activerOnglet(e, p.id, id))}
+                        onFermer={(id) => void appliquer((e) => fermerOnglet(e, p.id, id))}
+                        onEpingler={(id) => majOnglets((e) => epinglerOnglet(e, p.id, id))}
+                        onDeposer={(id, index) => void appliquer((e) => deplacerOnglet(e, id, p.id, index))}
+                        onDebutGlisse={(id) => setOngletGlisse(id)}
+                        onFinGlisse={() => {
+                          setOngletGlisse(null)
+                          setDepot(null)
+                        }}
+                        onScinder={
+                          !etroit && onglets.panneaux.length === 1 && p.actif
+                            ? () => void appliquer((e) => scinder(e, p.actif!, 'cote'))
+                            : undefined
+                        }
+                      />
+                    )}
+                    <div className="contenu-panneau">
+                      {o === null ? (
+                        <div className="accueil">
+                          <p>{t('espace.accueil')}</p>
+                          <button
+                            type="button"
+                            className={`bouton-tiroir-accueil secondaire${replie ? ' visible' : ''}`}
+                            onClick={() => {
+                              setTiroir(true)
+                              setReplie(false)
+                            }}
+                          >
+                            {t('espace.afficherListe')}
+                          </button>
+                        </div>
+                      ) : (
+                        <VueFichier
+                          key={`${o.id}|${o.chemin}`}
+                          chemin={o.chemin}
+                          focusEditeur={actif && focusNouveau.current === o.chemin}
+                          generation={generations[o.chemin] ?? 0}
+                          enregistreurRef={refEnr(p.id)}
+                          onArbreModifie={() => void rechargerArbre()}
+                          onAvis={setAvis}
+                          onOuvrir={(c, nouvel) => {
+                            majOnglets((e) => activerOnglet(e, p.id))
+                            void ouvrir(c, nouvel)
+                          }}
+                          onOuvrirCible={(c, d, nouvel) => {
+                            majOnglets((e) => activerOnglet(e, p.id))
+                            void ouvrirCible(c, d, nouvel)
+                          }}
+                          onglets={ongletsActives}
+                          onMenu={() => {
+                            const n = racine ? trouver(racine, o.chemin) : null
+                            if (n) menu(n)
+                          }}
+                          fichiers={() => fichiersRef.current}
+                          infos={infos}
+                          onEtiquette={(nom) => etiquettes(nom)}
+                          onFermer={() => void appliquer((e) => revenirOnglet(e, p.id, o.id))}
+                          onModifiee={o.temporaire ? () => majOnglets((e) => epinglerOnglet(e, p.id, o.id)) : undefined}
+                        />
+                      )}
+                      {o !== null && estMarkdown(o.chemin) && (
+                        <LiensEntrants
+                          chemin={o.chemin}
+                          generation={tourArbre + (generations[o.chemin] ?? 0)}
+                          onOuvrir={(c) => {
+                            majOnglets((e) => activerOnglet(e, p.id))
+                            void ouvrir(c)
+                          }}
+                        />
+                      )}
+                      {ongletGlisse !== null && !etroit && (
+                        <div
+                          className={`zone-depot-onglet${depot?.panneau === p.id ? ` vers-${depot.zone}` : ''}`}
+                          onDragOver={(e) => {
+                            if (!e.dataTransfer.types.includes(TYPE_ONGLET)) return
+                            e.preventDefault()
+                            e.dataTransfer.dropEffect = 'move'
+                            const zone = zoneSous(e)
+                            setDepot((d) => (d && d.panneau === p.id && d.zone === zone ? d : { panneau: p.id, zone }))
+                          }}
+                          onDragLeave={(e) => {
+                            if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDepot(null)
+                          }}
+                          onDrop={(e) => {
+                            if (!e.dataTransfer.types.includes(TYPE_ONGLET)) return
+                            e.preventDefault()
+                            const id = e.dataTransfer.getData(TYPE_ONGLET)
+                            const zone = zoneSous(e)
+                            setOngletGlisse(null)
+                            setDepot(null)
+                            if (!id) return
+                            if (zone === 'centre') {
+                              const cible = ongletsRef.current.panneaux.find((x) => x.id === p.id)
+                              if (cible && !cible.onglets.some((x) => x.id === id)) {
+                                void appliquer((x) => deplacerOnglet(x, id, p.id, cible.onglets.length))
+                              }
+                            } else {
+                              const disposition: Disposition = zone === 'droite' ? 'cote' : 'dessous'
+                              void appliquer((x) => scinder(x, id, disposition))
+                            }
+                          }}
+                        >
+                          <div className="apercu-depot" aria-hidden="true" />
+                        </div>
+                      )}
+                    </div>
+                  </section>
+                </Fragment>
+              )
+            })}
+          </div>
         </main>
       </div>
+      <Infobulles />
       {dialogue}
       {avis && (
         <div className="avis" role="status">

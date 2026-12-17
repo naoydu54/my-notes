@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { Icone } from './icones'
 import { listerCorbeille, restaurer, type ElementCorbeille } from './api'
 import { estMarkdown, sansExtensionMd } from './chemins'
 import { Dialogue } from './Dialogue'
@@ -81,7 +82,7 @@ export function Corbeille({ onFermer, onRestaure }: Props) {
             <li key={e.chemin}>
               <span className="infos">
                 <span className="nom">
-                  {e.type === 'dossier' ? '▸ ' : ''}
+                  {e.type === 'dossier' && <Icone nom="dossier" taille={16} className="en-ligne" />}
                   {libelle(e)}
                 </span>
                 <span className="discret">

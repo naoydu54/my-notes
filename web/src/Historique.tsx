@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { Icone } from './icones'
 import { ErreurConflit, lireVersion, listerVersions, restaurerVersion, type VersionHistorique } from './api'
 import { Dialogue } from './Dialogue'
 import { versAffichageLectureSeule } from './finsDeLigne'
@@ -102,13 +103,13 @@ export function Historique({ chemin, titre, avant, onRestaure, onFermer }: Props
     <>
       <button
         type="button"
-        className="secondaire"
+        className="secondaire avec-icone"
         onClick={() => {
           setChoisie(null)
           setErreur('')
         }}
       >
-        ← {t('historique.versions')}
+        <Icone nom="fleche-gauche" /> {t('historique.versions')}
       </button>
       <button type="button" className="principal" onClick={() => setConfirmer(true)} disabled={contenu === null}>
         {t('historique.restaurerVersion')}

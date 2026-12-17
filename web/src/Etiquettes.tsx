@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { Icone } from './icones'
 import { listerEtiquettes, notesEtiquette, type Etiquette } from './api'
 import { estMarkdown, parentDe, sansExtensionMd, nomDe } from './chemins'
 import { Dialogue } from './Dialogue'
@@ -54,8 +55,8 @@ export function Etiquettes({ initiale, onOuvrir, onFermer }: Props) {
       actions={
         <>
           {choisie !== null && (
-            <button type="button" className="secondaire" onClick={() => setChoisie(null)}>
-              ← {t('etiquettes.toutes')}
+            <button type="button" className="secondaire avec-icone" onClick={() => setChoisie(null)}>
+              <Icone nom="fleche-gauche" /> {t('etiquettes.toutes')}
             </button>
           )}
           <button type="button" className="principal" onClick={onFermer}>

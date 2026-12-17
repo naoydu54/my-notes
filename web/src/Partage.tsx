@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { Icone } from './icones'
 import { creerPartage, listerPartages, reactiverPartage, supprimerPartage, supprimerPartagesInvalides, type DureePartage, type Partage } from './api'
 import { estMarkdown, nomDe, parentDe, sansExtensionMd } from './chemins'
 import { Dialogue } from './Dialogue'
@@ -188,7 +189,13 @@ export function DialoguePartage({ chemin, onFermer }: { chemin: string; onFermer
               className="principal"
               onClick={() => void copier(lien.url, champ.current).then(setCopie)}
             >
-              {copie ? tr('commun.copie') + ' ✓' : tr('partage.copierLien')}
+              {copie ? (
+                <>
+                  <Icone nom="coche" /> {tr('commun.copie')}
+                </>
+              ) : (
+                tr('partage.copierLien')
+              )}
             </button>
           </div>
           <p className="avertissement">{tr('partage.lienUneFois')}</p>

@@ -11,6 +11,8 @@ interface Props {
   texte: string
   /** Ouvre un fichier existant dans l'application. */
   onOuvrir: (chemin: string) => void
+  /** Ctrl/Cmd + clic ou clic molette sur un lien de note : nouvel onglet de l'application (sinon : du navigateur). */
+  onOuvrirNouvelOnglet?: (chemin: string) => void
   /** Lien vers une note absente : propose de la créer. */
   onLienAbsent: (cible: string) => void
   /** Clic sur une case à cocher : `ligne` = ligne source (1 = première), `cochee` = état voulu. Sans lui, cases inactives. */
@@ -76,6 +78,7 @@ export function VueLecture({
   chemin,
   texte,
   onOuvrir,
+  onOuvrirNouvelOnglet,
   onLienAbsent,
   onCase,
   onEtiquette,
@@ -88,8 +91,8 @@ export function VueLecture({
 }: Props) {
   const conteneurLocal = useRef<HTMLDivElement>(null)
   const conteneur = conteneurRef ?? conteneurLocal
-  const rappels = useRef({ onOuvrir, onLienAbsent, onCase, onEtiquette, onRendu, onDefilement })
-  rappels.current = { onOuvrir, onLienAbsent, onCase, onEtiquette, onRendu, onDefilement }
+  const rappels = useRef({ onOuvrir, onOuvrirNouvelOnglet, onLienAbsent, onCase, onEtiquette, onRendu, onDefilement })
+  rappels.current = { onOuvrir, onOuvrirNouvelOnglet, onLienAbsent, onCase, onEtiquette, onRendu, onDefilement }
   const defilement = useRef<HTMLDivElement>(null)
   // Défilement initial appliqué une seule fois, après le premier rendu complet.
   const aRestaurer = useRef(defilementInitial)
@@ -171,8 +174,16 @@ export function VueLecture({
       titre?.scrollIntoView({ block: 'start' })
       return
     }
-    // Ctrl/Cmd + clic sur un lien résolu : nouvel onglet (comportement du navigateur).
-    if (lien.dataset.chemin && (e.ctrlKey || e.metaKey)) return
+    // Ctrl/Cmd + clic sur un lien résolu : nouvel onglet de l'application si les onglets
+    // sont activés, sinon nouvel onglet du navigateur (comportement par défaut).
+    if (lien.dataset.chemin && (e.ctrlKey || e.metaKey)) {
+      const nouvel = rappels.current.onOuvrirNouvelOnglet
+      if (nouvel) {
+        e.preventDefault()
+        nouvel(lien.dataset.chemin)
+      }
+      return
+    }
     e.preventDefault()
     if (lien.dataset.chemin) rappels.current.onOuvrir(lien.dataset.chemin)
     else if (lien.dataset.cible) rappels.current.onLienAbsent(lien.dataset.cible)
@@ -184,6 +195,20 @@ export function VueLecture({
       ref={defilement}
       onScroll={(e) => rappels.current.onDefilement?.(e.currentTarget.scrollTop)}
       onClick={(e) => activer(e.target, e)}
+      onMouseDown={(e) => {
+        // Clic molette sur un lien de note : pas de défilement automatique.
+        if (e.button === 1 && rappels.current.onOuvrirNouvelOnglet && e.target instanceof Element && e.target.closest('a.lien-interne[data-chemin]')) {
+          e.preventDefault()
+        }
+      }}
+      onAuxClick={(e) => {
+        if (e.button !== 1 || !(e.target instanceof Element)) return
+        const lien = e.target.closest<HTMLElement>('a.lien-interne[data-chemin]')
+        const nouvel = rappels.current.onOuvrirNouvelOnglet
+        if (!lien || !nouvel || !conteneur.current?.contains(lien)) return
+        e.preventDefault()
+        nouvel(lien.dataset.chemin ?? '')
+      }}
       onKeyDown={(e) => {
         if (!(e.target instanceof HTMLElement)) return
         const role = e.target.getAttribute('role')

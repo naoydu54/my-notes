@@ -164,12 +164,19 @@ describe('changement à chaud', () => {
     const titre = () => document.getElementById('titre-dialogue')?.textContent
     const bouton = (texte: string) =>
       Array.from(document.querySelectorAll<HTMLButtonElement>('button[role="radio"]')).find((b) => b.textContent === texte)!
+    const onglet = (id: string) => document.getElementById(`onglet-reglages-${id}`)!
     expect(titre()).toBe('Réglages')
+    // Réglages en onglets : la langue a le sien.
+    act(() => onglet('langue').click())
+    expect(onglet('langue').getAttribute('aria-selected')).toBe('true')
     act(() => bouton('English').click())
     expect(titre()).toBe('Settings')
     expect(document.documentElement.lang).toBe('en')
     expect(bouton('English').getAttribute('aria-checked')).toBe('true')
+    expect(onglet('journal').textContent).toContain('Journal and templates')
+    act(() => onglet('journal').click())
     expect(document.body.textContent).toContain('Daily note')
+    act(() => onglet('langue').click())
     act(() => bouton('Deutsch').click())
     expect(titre()).toBe('Einstellungen')
     act(() => racine.unmount())

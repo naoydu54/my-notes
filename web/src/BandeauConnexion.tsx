@@ -1,4 +1,5 @@
 import type { ResultatConnexion } from './api'
+import { Icone } from './icones'
 import { useLangue, useT } from './i18n'
 import { contenuBandeau } from './securite'
 
@@ -30,8 +31,8 @@ export function BandeauConnexion({ resultat, onFermer }: Props) {
           </>
         )}
       </div>
-      <button type="button" className="fermer-bandeau" aria-label={t('bandeau.fermer')} title={t('bandeau.fermer')} onClick={onFermer}>
-        ×
+      <button type="button" className="fermer-bandeau" aria-label={t('bandeau.fermer')} data-infobulle={t('bandeau.fermer')} onClick={onFermer}>
+        <Icone nom="fermer" />
       </button>
     </div>
   )

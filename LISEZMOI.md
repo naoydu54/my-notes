@@ -13,7 +13,7 @@ Pensée pour un petit NAS et utilisable sur ordinateur comme sur iPhone.
 ![Go](https://img.shields.io/badge/serveur-Go-00ADD8?logo=go&logoColor=white)
 ![React](https://img.shields.io/badge/interface-React%20%2B%20TypeScript-3178C6?logo=typescript&logoColor=white)
 ![Docker](https://img.shields.io/badge/un%20seul-conteneur-2496ED?logo=docker&logoColor=white)
-![Mémoire](https://img.shields.io/badge/m%C3%A9moire-%E2%89%A4%20256%20Mo-5b4bd6)
+![Mémoire](https://img.shields.io/badge/m%C3%A9moire-~10%20Mo%20au%20repos-5b4bd6)
 ![Hors ligne](https://img.shields.io/badge/aucun%20appel-externe-2e7d32)
 
 <img src="docs/captures/apercu.png" alt="L'éditeur de notes avec la liste des notes à gauche" width="900">
@@ -101,6 +101,17 @@ Pensée pour un petit NAS et utilisable sur ordinateur comme sur iPhone.
 <img src="docs/captures/lecture-sombre.png" alt="Vue lecture en thème sombre" width="440">
 <img src="docs/captures/iphone.png" alt="L'application sur un téléphone" width="200">
 </div>
+
+## Utiliser l'application
+
+| | |
+|---|---|
+| **Étiquettes** `#jardin` | classer les notes par thème → [guide](docs/guide/etiquettes.md) |
+| **Liens** `[[Note]]` | relier les notes, afficher images et dessins → [guide](docs/guide/liens.md) |
+| **Onglets** | plusieurs notes ouvertes, écran partagé → [guide](docs/guide/onglets.md) |
+| **Texte enrichi** `/texte` | mettre en forme avec des boutons → [guide](docs/guide/texte-enrichi.md) |
+| **Édition, Markdown, Lecture** | les trois façons d'afficher une note → [guide](docs/guide/mode-markdown.md) |
+| **Mot de passe oublié** | clé de récupération, e-mail → [guide](docs/guide/recuperation.md) |
 
 ## Installation rapide
 
@@ -266,7 +277,8 @@ Le connecteur utilise le transport MCP « Streamable HTTP » (`POST /mcp`, répo
 | Éditeur | CodeMirror 6 |
 | Rendu | markdown-it + DOMPurify |
 | Dessins | Excalidraw, draw.io, servis localement |
-| Image | Docker multi-étapes, *distroless*, utilisateur non root, environ 35 Mo |
+| Image | Docker multi-étapes, *distroless*, environ 35 Mo ; démarre en root le temps de lire à qui appartiennent les notes, puis prend ce compte sans aucun privilège |
+| Mémoire | environ 7 Mo au repos (46 notes) ; pic mesuré à 206 Mo sous forte charge (40 lectures et 25 écritures de 9 Mo simultanées) ; limite conseillée 256 Mo |
 
 ```sh
 make verifier   # formatage, analyse statique, types et tests (serveur + interface)

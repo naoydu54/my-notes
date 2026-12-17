@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type DragEvent } from 'react'
+import { Icone, type NomIcone } from './icones'
 import type { Noeud } from './api'
 import { depotPossible } from './arbre'
 import { estMarkdown, parentDe, sansExtensionMd } from './chemins'
@@ -16,7 +17,10 @@ interface Props {
   dossierSel: string
   onBasculer: (chemin: string) => void
   onDeplier: (chemin: string) => void
-  onOuvrir: (chemin: string) => void
+  /** `nouvelOnglet` : Ctrl/Cmd + clic ou clic molette. */
+  onOuvrir: (chemin: string, nouvelOnglet?: boolean) => void
+  /** Double-clic sur un fichier : son onglet devient permanent (onglets façon VS Code). */
+  onOuvrirPermanent?: (chemin: string) => void
   onMenu: (n: Noeud) => void
   /**
    * Glisser-déposer : mettre `source` dans `dossier`, éventuellement juste
@@ -52,6 +56,15 @@ interface Glisse {
 function acceptable(source: string, c: Cible): boolean {
   if (c.reference !== undefined && c.dossier === parentDe(source)) return c.reference !== source
   return depotPossible(source, c.dossier)
+}
+
+/** Pictogramme d'un fichier autre qu'une note. */
+export function pictogrammeFichier(chemin: string): NomIcone {
+  const c = chemin.toLowerCase()
+  if (c.endsWith('.excalidraw')) return 'dessin'
+  if (c.endsWith('.drawio.svg')) return 'diagramme'
+  if (/\.(png|jpe?g|gif|webp|svg|avif|bmp)$/.test(c)) return 'image'
+  return 'fichier'
 }
 
 const estNotreGlisse = (e: DragEvent) => e.dataTransfer.types.includes(TYPE_GLISSE)
@@ -207,18 +220,37 @@ function Element({ n, p, g }: { n: Noeud; p: Props; g: Glisse }) {
         <button
           type="button"
           className={`element ${dossier ? 'est-dossier' : 'est-fichier'}`}
-          onClick={() => (dossier ? p.onBasculer(n.chemin) : p.onOuvrir(n.chemin))}
+          onClick={(e) => (dossier ? p.onBasculer(n.chemin) : p.onOuvrir(n.chemin, e.ctrlKey || e.metaKey))}
+          onMouseDown={(e) => {
+            if (e.button === 1 && !dossier) e.preventDefault()
+          }}
+          onAuxClick={(e) => {
+            if (e.button === 1 && !dossier) p.onOuvrir(n.chemin, true)
+          }}
+          onDoubleClick={() => {
+            if (!dossier) p.onOuvrirPermanent?.(n.chemin)
+          }}
           title={n.chemin}
           aria-expanded={dossier ? deplie : undefined}
           aria-current={actif ? 'page' : undefined}
         >
           <span className="pictogramme" aria-hidden="true">
-            {dossier ? (deplie ? '▾' : '▸') : estMarkdown(n.chemin) ? '' : n.chemin.toLowerCase().endsWith('.excalidraw') ? '✎' : n.chemin.toLowerCase().endsWith('.drawio.svg') ? '◇' : '◦'}
+            {dossier ? (
+              <Icone nom={deplie ? 'chevron-bas' : 'chevron-droite'} taille={16} />
+            ) : estMarkdown(n.chemin) ? null : (
+              <Icone nom={pictogrammeFichier(n.chemin)} taille={15} />
+            )}
           </span>
           <span className="nom">{libelle}</span>
         </button>
-        <button type="button" className="plus" aria-label={t('arbre.actionsPour', { nom: libelle })} onClick={() => p.onMenu(n)}>
-          ⋯
+        <button
+          type="button"
+          className="plus"
+          aria-label={t('arbre.actionsPour', { nom: libelle })}
+          data-infobulle={t('arbre.actions')}
+          onClick={() => p.onMenu(n)}
+        >
+          <Icone nom="plus-horizontal" />
         </button>
       </div>
       {deplie && n.enfants && n.enfants.length > 0 && (

@@ -1,6 +1,7 @@
 // Éditeur de dessin Excalidraw (chargé à la demande : ce module importe la bibliothèque).
 
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { BoutonIcone } from '../icones'
 import { ecrireFichier, ErreurApi, lireFichier, surReconnexion } from '../api'
 import { BandeauxEnregistrement, Indicateur } from '../Enregistrement'
 import type { InfoEtat } from '../enregistreur'
@@ -226,25 +227,14 @@ export default function VueDessin(p: PropsVueFichier & { titre: string }) {
       <header className="entete-note">
         <h1>{titre}</h1>
         <Indicateur info={info} />
-        <button
-          type="button"
-          className="secondaire bouton-entete"
-          onClick={choisirExport}
-          title={t('dessin.exporterImage')}
-          aria-label={t('dessin.exporterImage')}
-        >
-          <span aria-hidden="true">⤓</span>
-          <span className="libelle-entete"> {t('dessin.exporter')}</span>
-        </button>
-        <button
-          type="button"
-          className="secondaire bascule-mode"
+        <BoutonIcone icone="telecharger" libelle={t('dessin.exporterImage')} className="bouton-entete" onClick={choisirExport} />
+        <BoutonIcone
+          icone={lecture ? 'crayon' : 'livre'}
+          libelle={lecture ? t('dessin.modifier') : t('dessin.passerLecture')}
+          className="bouton-entete bascule-mode"
           aria-pressed={lecture}
           onClick={() => setLecture((l) => !l)}
-          title={lecture ? t('dessin.modifier') : t('dessin.passerLecture')}
-        >
-          {lecture ? t('fichier.modifier') : t('fichier.lecture')}
-        </button>
+        />
         {boutonFermer}
       </header>
       <BandeauxEnregistrement
