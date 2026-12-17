@@ -600,7 +600,18 @@ li.dossier-cible > ul { background: var(--fond-survol); border-radius: 0 0 8px 8
   box-shadow: var(--ombre);
   padding: 1.25rem;
 }
-.dialogue h2 { margin: 0 0 0.75rem; font-size: 1.15rem; overflow-wrap: anywhere; }
+.dialogue h2 { margin: 0; font-size: 1.15rem; overflow-wrap: anywhere; }
+.entete-dialogue {
+  position: sticky; top: -1.25rem; z-index: 2;
+  display: flex; align-items: flex-start; justify-content: space-between; gap: 0.5rem;
+  margin: -1.25rem -1.25rem 0.75rem; padding: 1.25rem 1.25rem 0.5rem;
+  background: var(--fond);
+}
+.fermer-dialogue {
+  flex: none; min-width: 44px; min-height: 44px; margin: -0.6rem -0.6rem 0 0;
+  border: none; background: none; color: var(--discret); font-size: 1.1rem; cursor: pointer; border-radius: 8px;
+}
+.fermer-dialogue:hover:not(:disabled) { color: var(--texte, inherit); background: var(--survol, rgba(127,127,127,.12)); }
 .corps-dialogue p { margin: 0 0 0.75rem; }
 .actions-dialogue { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 0.5rem; margin-top: 1rem; }
 .champ { display: flex; flex-direction: column; gap: 0.25rem; font-weight: 500; margin-bottom: 0.75rem; }

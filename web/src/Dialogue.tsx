@@ -1,4 +1,5 @@
 import { useEffect, useRef, type ReactNode } from 'react'
+import { useT } from './i18n'
 
 interface Props {
   titre: string
@@ -17,6 +18,7 @@ interface Props {
  * Échap ou un appui sur le fond la ferment ; le focus va au premier champ ou bouton.
  */
 export function Dialogue({ titre, children, actions, onFermer, occupe = false, classe }: Props) {
+  const t = useT()
   const boite = useRef<HTMLDivElement>(null)
   const fermer = useRef(onFermer)
   fermer.current = onFermer
@@ -27,7 +29,7 @@ export function Dialogue({ titre, children, actions, onFermer, occupe = false, c
     const precedent = document.activeElement as HTMLElement | null
     // Champ désigné (ex. le nom, plutôt que le choix du type), sinon le premier champ ou bouton.
     const designe = boite.current?.querySelector<HTMLElement>('[data-focus-initial]')
-    const cible = designe ?? boite.current?.querySelector<HTMLElement>('input, select, textarea, button.principal, button')
+    const cible = designe ?? boite.current?.querySelector<HTMLElement>('input, select, textarea, button.principal, button:not(.fermer-dialogue)')
     cible?.focus()
     if (designe instanceof HTMLInputElement) designe.select()
     const touche = (e: KeyboardEvent) => {
@@ -51,7 +53,19 @@ export function Dialogue({ titre, children, actions, onFermer, occupe = false, c
       }}
     >
       <div className={classe ? `dialogue ${classe}` : 'dialogue'} role="dialog" aria-modal="true" aria-labelledby="titre-dialogue" ref={boite}>
-        <h2 id="titre-dialogue">{titre}</h2>
+        <div className="entete-dialogue">
+          <h2 id="titre-dialogue">{titre}</h2>
+          <button
+            type="button"
+            className="fermer-dialogue"
+            aria-label={t('commun.fermer')}
+            title={t('commun.fermer')}
+            disabled={occupe}
+            onClick={onFermer}
+          >
+            ✕
+          </button>
+        </div>
         <div className="corps-dialogue">{children}</div>
         <div className="actions-dialogue">{actions}</div>
       </div>
