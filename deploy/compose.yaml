@@ -1,5 +1,5 @@
 # Container Manager (Synology) : Projet > Créer > coller ce fichier.
-# Remplir les 2 lignes marquées ◀, puis lancer : le compte se crée dans
+# Remplir la ligne marquée ◀ et mettre vos notes dans le dossier « notes », puis lancer : le compte se crée dans
 # l'application avec le code affiché dans le Journal du conteneur.
 # Autres réglages : voir LISEZMOI.md.
 
@@ -11,7 +11,7 @@ services:
     ports:
       - "127.0.0.1:8090:8080"                 # le proxy inversé DSM pointe ici
     volumes:
-      - /volume1/notes:/data/notes            # ◀ dossier des notes
+      - ./notes:/data/notes                   # vos notes (dossier « notes » à côté de ce fichier)
     environment:
       TZ: Europe/Paris
       NOTES_ORIGINE_PUBLIQUE: "https://notes.exemple.fr"   # ◀ adresse exacte
