@@ -270,3 +270,73 @@ func TestProxysAuto(t *testing.T) {
 		}
 	}
 }
+
+func TestCompteSansVariables(t *testing.T) {
+	m := base()
+	if c, err := Charger(env(m)); err != nil || !c.CompteParEnvironnement() {
+		t.Fatalf("compte par variables attendu : %v", err)
+	}
+	delete(m, "NOTES_UTILISATEUR")
+	delete(m, "NOTES_MOT_DE_PASSE_EMPREINTE")
+	c, err := Charger(env(m))
+	if err != nil {
+		t.Fatalf("les deux absentes doivent être acceptées : %v", err)
+	}
+	if c.CompteParEnvironnement() {
+		t.Error("compte.json attendu")
+	}
+	// L'origine publique reste obligatoire.
+	delete(m, "NOTES_ORIGINE_PUBLIQUE")
+	if _, err := Charger(env(m)); err == nil || !strings.Contains(err.Error(), "NOTES_ORIGINE_PUBLIQUE") {
+		t.Fatalf("origine obligatoire : %v", err)
+	}
+	// Une seule des deux : erreur claire.
+	for _, cle := range []string{"NOTES_UTILISATEUR", "NOTES_MOT_DE_PASSE_EMPREINTE"} {
+		m := base()
+		m[cle] = ""
+		if _, err := Charger(env(m)); err == nil || !strings.Contains(err.Error(), "aucune des deux") {
+			t.Errorf("%s seule absente : erreur claire attendue, obtenu %v", cle, err)
+		}
+	}
+}
+
+func TestSMTP(t *testing.T) {
+	m := base()
+	c, err := Charger(env(m))
+	if err != nil || c.SMTP != nil {
+		t.Fatalf("SMTP non défini par défaut : %v", err)
+	}
+	m["NOTES_SMTP_SERVEUR"] = "smtp.exemple.fr"
+	m["NOTES_SMTP_UTILISATEUR"] = "moi@exemple.fr"
+	m["NOTES_SMTP_MOT_DE_PASSE"] = "secret-tres-secret"
+	m["NOTES_EMAIL_RECUPERATION"] = "moi@exemple.fr"
+	c, err = Charger(env(m))
+	if err != nil || c.SMTP == nil || c.SMTP.Port != 587 || c.SMTP.Securite != "starttls" || c.SMTP.Expediteur != "moi@exemple.fr" {
+		t.Fatalf("%+v %v", c.SMTP, err)
+	}
+	m["NOTES_SMTP_SECURITE"] = "tls"
+	if c, _ = Charger(env(m)); c.SMTP.Port != 465 {
+		t.Errorf("port TLS par défaut : %d", c.SMTP.Port)
+	}
+	for cle, val := range map[string]string{"NOTES_SMTP_SECURITE": "ssl", "NOTES_SMTP_PORT": "abc", "NOTES_EMAIL_RECUPERATION": ""} {
+		m2 := maps(m)
+		m2[cle] = val
+		_, err := Charger(env(m2))
+		if err == nil || strings.Contains(err.Error(), "secret-tres-secret") {
+			t.Errorf("%s=%q : %v", cle, val, err)
+		}
+	}
+	m3 := base()
+	m3["NOTES_SMTP_PORT"] = "587"
+	if _, err := Charger(env(m3)); err == nil || !strings.Contains(err.Error(), "NOTES_SMTP_SERVEUR") {
+		t.Errorf("serveur manquant : %v", err)
+	}
+}
+
+func maps(m map[string]string) map[string]string {
+	r := map[string]string{}
+	for k, v := range m {
+		r[k] = v
+	}
+	return r
+}

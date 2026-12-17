@@ -17,6 +17,7 @@ import {
   type PolitiqueSessions,
   type SessionActive,
 } from './api'
+import { CompteSecurite } from './Compte'
 import { clesAccesPrisesEnCharge, estAnnulation, optionsCreation, reponseEnregistrement, type IdentifiantCle } from './cleAcces'
 import { useLangue, useT } from './i18n'
 import {
@@ -190,6 +191,8 @@ export function Securite({ onDeconnecte }: Props) {
           {avis}
         </p>
       )}
+
+      <CompteSecurite />
 
       {politique && (
         <>

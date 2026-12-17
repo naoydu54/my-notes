@@ -15,12 +15,14 @@ interface Props {
   /** Clés d'accès utilisables avec l'adresse du serveur (ne dit pas s'il en existe d'enregistrées). */
   clesAcces?: boolean
   onConnecte: (s: ResultatConnexion) => void
+  /** « Mot de passe oublié ? » (compte créé depuis l'interface) ; absent : lien masqué. */
+  onOublie?: () => void
 }
 
 /** Un défi du serveur vaut 2 minutes : la proposition automatique est renouvelée avant. */
 const RENOUVELLEMENT_PROPOSITION_MS = 100_000
 
-export function Connexion({ totp, clesAcces = false, onConnecte }: Props) {
+export function Connexion({ totp, clesAcces = false, onConnecte, onOublie }: Props) {
   const [identifiant, setIdentifiant] = useState('')
   const [motDePasse, setMotDePasse] = useState('')
   const [code, setCode] = useState('')
@@ -168,6 +170,11 @@ export function Connexion({ totp, clesAcces = false, onConnecte }: Props) {
               {enCours === 'cle' ? t('connexion.cleAccesEnCours') : t('connexion.avecCleAcces')}
             </button>
           </>
+        )}
+        {onOublie && (
+          <button type="button" className="lien" onClick={onOublie}>
+            {t('recuperation.oublie')}
+          </button>
         )}
       </form>
     </main>

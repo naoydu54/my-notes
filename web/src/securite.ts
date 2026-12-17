@@ -19,6 +19,7 @@ const METHODES: Readonly<Record<Exclude<MethodeConnexion, ''>, Cle>> = {
   'mot-de-passe': 'securite.methodeMotDePasse',
   'mot-de-passe+code': 'securite.methodeMotDePasseCode',
   'cle-acces': 'securite.methodeCleAcces',
+  recuperation: 'securite.methodeRecuperation',
 }
 
 /** Libellé de la méthode de connexion. */

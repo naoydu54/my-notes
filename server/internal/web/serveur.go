@@ -4,6 +4,8 @@
 package web
 
 import (
+	"context"
+	"crypto/rand"
 	"encoding/json"
 	"errors"
 	"io/fs"
@@ -16,17 +18,37 @@ import (
 	"notes-app/server/internal/auth"
 	"notes-app/server/internal/config"
 	"notes-app/server/internal/connecteur"
+	"notes-app/server/internal/courriel"
 	"notes-app/server/internal/fichiers"
 )
 
 // Serveur regroupe les dépendances des gestionnaires HTTP.
 type Serveur struct {
-	cfg       config.Config
-	journal   *slog.Logger
-	empreinte *auth.Empreinte
-	totp      *auth.TOTP // nil si désactivé
-	sessions  *auth.Sessions
-	limiteur  *auth.Limiteur
+	cfg     config.Config
+	journal *slog.Logger
+	totp    *auth.TOTP // nil si désactivé
+	// compte : compte actif (nil pendant l'installation) ; codeInstallation :
+	// code attendu tant que le compte n'existe pas. Sous compteMu.
+	compteMu         sync.RWMutex
+	compte           *compteActif
+	codeInstallation string
+	// installation sérialise la création du compte et les changements de
+	// mot de passe.
+	installation sync.Mutex
+	// Récupération du mot de passe (voir recuperation.go) : empreintes des
+	// jetons des liens envoyés (avec leur échéance) et dates des derniers
+	// envois, sous recupMu ; envoi : envoi d'un e-mail (remplaçable par les
+	// tests) ; envoisEnCours : envois en arrière-plan.
+	recupMu       sync.Mutex
+	jetonsRecup   map[[32]byte]time.Time
+	envoisRecup   []time.Time
+	envoi         func(context.Context, courriel.Config, courriel.Message) error
+	envoisEnCours sync.WaitGroup
+	// hacher : empreinte argon2id d'un nouveau mot de passe (mêmes
+	// paramètres que « notes hash-password » ; remplaçable par les tests).
+	hacher   func(string) (string, error)
+	sessions *auth.Sessions
+	limiteur *auth.Limiteur
 	// connexions : historique des connexions, réussies récentes et échecs depuis la dernière.
 	connexions *auth.Historique
 	// clesAcces : clés d'accès (WebAuthn) ; nil si l'origine publique ne le
@@ -79,14 +101,9 @@ func Nouveau(cfg config.Config, journal *slog.Logger, interf fs.FS, notes *fichi
 	if notes == nil {
 		return nil, errors.New("service de fichiers manquant")
 	}
-	emp, err := auth.LireEmpreinte(cfg.EmpreinteMotDePasse)
-	if err != nil {
-		return nil, err
-	}
 	s := &Serveur{
 		cfg:                cfg,
 		journal:            journal,
-		empreinte:          emp,
 		sessions:           auth.NouvellesSessions(cfg.SessionInactivite, cfg.SessionMax),
 		limiteur:           auth.NouveauLimiteur(),
 		limiteurPartage:    auth.NouveauLimiteur(),
@@ -100,47 +117,37 @@ func Nouveau(cfg config.Config, journal *slog.Logger, interf fs.FS, notes *fichi
 		notes:              notes,
 		verification:       make(chan struct{}, 1),
 		maintenant:         time.Now,
+		jetonsRecup:        make(map[[32]byte]time.Time),
+		envoi:              courriel.Envoyer,
+		hacher:             auth.GenererEmpreinte,
 	}
+	var err error
 	if cfg.TOTPActif() {
 		if s.totp, err = auth.NouveauTOTP(cfg.SecretTOTP); err != nil {
 			return nil, err
 		}
 	}
-	// Clés HMAC dérivées des secrets du compte (absents du volume des notes) :
-	// changer le mot de passe, le TOTP ou NOTES_CLE_SECRETE invalide
-	// sessions, partages et clés de connecteur.
-	notes.DefinirClePartages(auth.DeriverCle("partages", cfg.Utilisateur, cfg.EmpreinteMotDePasse, cfg.SecretTOTP, cfg.CleSecrete))
-	notes.DefinirCleConnecteurs(auth.DeriverCle("connecteurs", cfg.Utilisateur, cfg.EmpreinteMotDePasse, cfg.SecretTOTP, cfg.CleSecrete))
 	s.connexions, err = auth.NouvelHistorique(notes.FichierPrive(fichiers.FichierConnexions), func(err error) {
 		journal.Warn("historique des connexions non enregistré", "erreur", err)
 	})
 	if err != nil {
 		journal.Warn("historique des connexions illisible : recommencé", "erreur", err)
 	}
-	// Clés d'accès : clé HMAC du fichier dérivée de l'identifiant et de
-	// NOTES_CLE_SECRETE seulement (changer le mot de passe ou le TOTP ne les
-	// retire pas).
-	cleCles := auth.DeriverCle("cles-acces", cfg.Utilisateur, "", "", cfg.CleSecrete)
-	if ca, err := auth.NouvellesClesAcces(cfg.OriginePublique, cfg.Utilisateur, cleCles, notes.FichierPrive(fichiers.FichierClesAcces)); err != nil {
+	// Clés d'accès : la clé du fichier est fixée par activerCompte (une clé
+	// provisoire aléatoire d'ici là : rien n'est lu ni écrit avant).
+	provisoire := make([]byte, 32)
+	if _, err := rand.Read(provisoire); err != nil {
+		return nil, err
+	}
+	if ca, err := auth.NouvellesClesAcces(cfg.OriginePublique, "", provisoire, notes.FichierPrive(fichiers.FichierClesAcces)); err != nil {
 		journal.Warn("clés d'accès indisponibles", "raison", err)
 	} else {
 		s.clesAcces = ca
-		if err := ca.Charger(); err != nil {
-			journal.Warn("clés d'accès non chargées", "erreur", err)
-		} else if n := ca.Nombre(); n > 0 {
-			journal.Info("clés d'accès chargées", "nombre", n)
-		}
 	}
-	if cfg.SessionsPersistantes {
-		cle := auth.DeriverCle("sessions", cfg.Utilisateur, cfg.EmpreinteMotDePasse, cfg.SecretTOTP, cfg.CleSecrete)
-		n, err := s.sessions.Persister(notes, cfg.Utilisateur, cle, func(err error) {
-			journal.Warn("sessions non enregistrées sur disque", "erreur", err)
-		})
-		if err != nil {
-			journal.Warn("sessions enregistrées illisibles : ignorées", "erreur", err)
-		} else if n > 0 {
-			journal.Info("sessions rechargées", "nombre", n)
-		}
+	// Compte (variables d'environnement ou compte.json) et clés dérivées ;
+	// sans compte : mode installation.
+	if err := s.chargerCompte(); err != nil {
+		return nil, err
 	}
 	return s, nil
 }
@@ -148,6 +155,7 @@ func Nouveau(cfg config.Config, journal *slog.Logger, interf fs.FS, notes *fichi
 // Fermer termine proprement : enregistre l'état final des sessions (si elles
 // sont persistantes). À appeler après l'arrêt du serveur HTTP.
 func (s *Serveur) Fermer() {
+	s.envoisEnCours.Wait()
 	s.sessions.Fermer()
 	s.connexions.Fermer()
 }
@@ -161,6 +169,8 @@ func (s *Serveur) Routes() http.Handler {
 	mux.HandleFunc("GET /api/session", s.etatSession)
 	mux.HandleFunc("POST /api/connexion", s.connexion)
 	mux.HandleFunc("POST /api/deconnexion", s.deconnexion)
+	mux.HandleFunc("POST /api/installation", s.installer)
+	s.routesRecuperation(mux)
 	mux.Handle("GET /api/infos", s.exigerSession(http.HandlerFunc(s.infos)))
 	// Sans session : fichiers publics de draw.io (aucune donnée de l'utilisateur),
 	// chargés par un cadre isolé d'origine opaque qui n'envoie pas le cookie.
@@ -178,7 +188,7 @@ func (s *Serveur) Routes() http.Handler {
 
 	mux.HandleFunc("/", s.statique)
 
-	return s.journaliser(s.enTetesSecurite(s.verifierOrigine(limiterCorps(s.limitesCorps(), mux))))
+	return s.journaliser(s.enTetesSecurite(s.verifierOrigine(limiterCorps(s.limitesCorps(), s.bloquerPendantInstallation(mux)))))
 }
 
 func (s *Serveur) sante(w http.ResponseWriter, r *http.Request) {

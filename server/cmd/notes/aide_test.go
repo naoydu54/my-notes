@@ -43,7 +43,37 @@ func TestAideValeursParDefaut(t *testing.T) {
 	}
 	for _, v := range []string{"NOTES_ADRESSE", "NOTES_DOSSIER", "NOTES_JOURNAL", "NOTES_PARTAGE",
 		"NOTES_CONNECTEUR_IA", "NOTES_SESSIONS_PERSISTANTES", "NOTES_TELEVERSEMENT_MAX_MO",
-		"NOTES_DOSSIER_PIECES_JOINTES", "NOTES_CLE_SECRETE", "NOTES_PROXYS_CONFIANCE", "NOTES_TOTP_SECRET"} {
+		"NOTES_DOSSIER_PIECES_JOINTES", "NOTES_CLE_SECRETE", "NOTES_PROXYS_CONFIANCE", "NOTES_TOTP_SECRET",
+		"NOTES_SMTP_SERVEUR", "NOTES_SMTP_PORT", "NOTES_SMTP_SECURITE", "NOTES_SMTP_UTILISATEUR",
+		"NOTES_SMTP_MOT_DE_PASSE", "NOTES_SMTP_EXPEDITEUR", "NOTES_EMAIL_RECUPERATION"} {
 		bloc(v)
+	}
+	// Compte : les deux variables sont facultatives (créé depuis l'interface sinon).
+	for _, v := range []string{"NOTES_UTILISATEUR", "NOTES_MOT_DE_PASSE_EMPREINTE"} {
+		if b := bloc(v); strings.Contains(b, "obligatoire") || !strings.Contains(b, "facultatif") {
+			t.Errorf("aide de %s : facultative attendue : %q", v, b)
+		}
+	}
+	if b := bloc("NOTES_ORIGINE_PUBLIQUE"); !strings.Contains(b, "obligatoire") {
+		t.Errorf("NOTES_ORIGINE_PUBLIQUE reste obligatoire : %q", b)
+	}
+	if !strings.Contains(aide, "code d'installation") {
+		t.Error("l'aide doit expliquer le code d'installation")
+	}
+	delete(env, "NOTES_UTILISATEUR")
+	delete(env, "NOTES_MOT_DE_PASSE_EMPREINTE")
+	if _, err := config.Charger(func(k string) string { return env[k] }); err != nil {
+		t.Errorf("sans compte par variables : %v", err)
+	}
+	// Valeurs par défaut annoncées pour le port SMTP.
+	env["NOTES_SMTP_SERVEUR"] = "smtp.exemple.fr"
+	env["NOTES_EMAIL_RECUPERATION"] = "moi@exemple.fr"
+	env["NOTES_SMTP_EXPEDITEUR"] = "notes@exemple.fr"
+	c, err = config.Charger(func(k string) string { return env[k] })
+	if err != nil || c.SMTP.Port != 587 || c.SMTP.Securite != "starttls" {
+		t.Errorf("défauts SMTP : %+v %v", c.SMTP, err)
+	}
+	if b := bloc("NOTES_SMTP_PORT"); !strings.Contains(b, "défaut 587") {
+		t.Errorf("aide de NOTES_SMTP_PORT : %q", b)
 	}
 }

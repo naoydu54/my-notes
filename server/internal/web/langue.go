@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"notes-app/server/internal/auth"
+	"notes-app/server/internal/courriel"
 	"notes-app/server/internal/fichiers"
 )
 
@@ -70,6 +71,30 @@ var catalogueErreurs = []traduction{
 	{"Clé de connecteur manquante (en-tête « Authorization: Bearer <clé> »).", "Missing connector key (“Authorization: Bearer <key>” header).", "Falta la clave del conector (cabecera «Authorization: Bearer <clave>»).", "Connector-Schlüssel fehlt (Header „Authorization: Bearer <Schlüssel>“)."},
 	{"Clé de connecteur inconnue ou révoquée.", "Unknown or revoked connector key.", "Clave de conector desconocida o revocada.", "Unbekannter oder widerrufener Connector-Schlüssel."},
 	{"Version du protocole MCP non prise en charge.", "Unsupported MCP protocol version.", "Versión del protocolo MCP no compatible.", "Nicht unterstützte Version des MCP-Protokolls."},
+
+	// Compte créé depuis l'interface, récupération, e-mail.
+	{"Code d'installation incorrect.", "Incorrect installation code.", "Código de instalación incorrecto.", "Falscher Installationscode."},
+	{"Le compte est défini par la configuration du serveur.", "The account is defined by the server configuration.", "La cuenta está definida por la configuración del servidor.", "Das Konto ist in der Serverkonfiguration festgelegt."},
+	{"Le compte existe déjà.", "The account already exists.", "La cuenta ya existe.", "Das Konto existiert bereits."},
+	{"Le mot de passe se change dans la configuration du serveur (NOTES_MOT_DE_PASSE_EMPREINTE).", "The password is changed in the server configuration (NOTES_MOT_DE_PASSE_EMPREINTE).", "La contraseña se cambia en la configuración del servidor (NOTES_MOT_DE_PASSE_EMPREINTE).", "Das Passwort wird in der Serverkonfiguration geändert (NOTES_MOT_DE_PASSE_EMPREINTE)."},
+	{auth.ErrIdentifiantInvalide.Error(), "Invalid username: 1 to 64 characters, no spaces or invisible characters.", "Usuario no válido: de 1 a 64 caracteres, sin espacios ni caracteres invisibles.", "Ungültiger Benutzername: 1 bis 64 Zeichen, ohne Leerzeichen oder unsichtbare Zeichen."},
+	{auth.ErrMotDePasseCourt.Error(), "Password too short: at least 12 characters (a passphrase is ideal).", "Contraseña demasiado corta: al menos 12 caracteres (una frase de contraseña es ideal).", "Passwort zu kurz: mindestens 12 Zeichen (eine Passphrase ist ideal)."},
+	{auth.ErrMotDePasseLong.Error(), "Password too long: 512 characters at most.", "Contraseña demasiado larga: 512 caracteres como máximo.", "Passwort zu lang: höchstens 512 Zeichen."},
+	{"Clé de récupération incorrecte.", "Incorrect recovery key.", "Clave de recuperación incorrecta.", "Falscher Wiederherstellungsschlüssel."},
+	{"Lien de récupération invalide, expiré ou déjà utilisé : demandez-en un nouveau.", "Recovery link invalid, expired or already used: request a new one.", "Enlace de recuperación no válido, caducado o ya utilizado: solicite uno nuevo.", "Wiederherstellungslink ungültig, abgelaufen oder bereits verwendet: Fordern Sie einen neuen an."},
+	{"Aucun envoi d'e-mail configuré.", "No email sending configured.", "No hay ningún envío de correo configurado.", "Kein E-Mail-Versand eingerichtet."},
+	{"L'envoi d'e-mails est configuré par les variables d'environnement (NOTES_SMTP_*).", "Email sending is configured by environment variables (NOTES_SMTP_*).", "El envío de correos está configurado por variables de entorno (NOTES_SMTP_*).", "Der E-Mail-Versand ist über Umgebungsvariablen eingerichtet (NOTES_SMTP_*)."},
+	{"Mot de passe SMTP enregistré illisible : saisissez-le de nouveau.", "Saved SMTP password unreadable: enter it again.", "Contraseña SMTP guardada ilegible: introdúzcala de nuevo.", "Gespeichertes SMTP-Passwort nicht lesbar: Bitte erneut eingeben."},
+	{"Serveur d'e-mail injoignable : %s", "Email server unreachable: %s", "Servidor de correo inaccesible: %s", "E-Mail-Server nicht erreichbar: %s"},
+	{"Certificat du serveur d'e-mail refusé : %s", "Email server certificate refused: %s", "Certificado del servidor de correo rechazado: %s", "Zertifikat des E-Mail-Servers abgelehnt: %s"},
+	{"Identification refusée par le serveur d'e-mail : %s", "Sign-in refused by the email server: %s", "Identificación rechazada por el servidor de correo: %s", "Anmeldung vom E-Mail-Server abgelehnt: %s"},
+	{"Envoi refusé par le serveur d'e-mail : %s", "Sending refused by the email server: %s", "Envío rechazado por el servidor de correo: %s", "Versand vom E-Mail-Server abgelehnt: %s"},
+	{courriel.ErrServeurInvalide.Error(), "Invalid email server (host name expected, e.g. smtp.example.com).", "Servidor de correo no válido (se espera un nombre de host, p. ej. smtp.ejemplo.es).", "Ungültiger E-Mail-Server (Hostname erwartet, z. B. smtp.beispiel.de)."},
+	{courriel.ErrPortInvalide.Error(), "Invalid port (1 to 65535; usually 465 or 587).", "Puerto no válido (de 1 a 65535; normalmente 465 o 587).", "Ungültiger Port (1 bis 65535; meist 465 oder 587)."},
+	{courriel.ErrSecuriteInvalide.Error(), "Invalid security: tls, starttls or aucune (none).", "Seguridad no válida: tls, starttls o aucune (ninguna).", "Ungültige Sicherheit: tls, starttls oder aucune (keine)."},
+	{courriel.ErrAdresseInvalide.Error(), "Invalid email address.", "Dirección de correo no válida.", "Ungültige E-Mail-Adresse."},
+	{courriel.ErrExpediteurInvalide.Error(), "Invalid sender address.", "Dirección del remitente no válida.", "Ungültige Absenderadresse."},
+	{courriel.ErrChampInvalide.Error(), "Invalid value (too long or forbidden character).", "Valor no válido (demasiado largo o carácter prohibido).", "Ungültiger Wert (zu lang oder unzulässiges Zeichen)."},
 
 	// Appareils connectés, clés d'accès.
 	{"Session introuvable (déjà fermée ?).", "Session not found (already closed?).", "Sesión no encontrada (¿ya cerrada?).", "Sitzung nicht gefunden (bereits beendet?)."},

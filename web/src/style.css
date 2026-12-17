@@ -1305,3 +1305,12 @@ textarea.bloc-config {
   line-height: 1;
   cursor: pointer;
 }
+
+/* Compte : création au premier lancement, mot de passe oublié, clé de récupération. */
+.connexion.installation { max-width: 30rem; }
+.connexion .discret { font-weight: 400; font-size: 0.85rem; }
+.connexion h2.sous-titre { font-size: 1.05rem; margin: 0.5rem 0 0; }
+.cle-recuperation { display: flex; flex-direction: column; gap: 0.75rem; }
+.cle-recuperation input { font-family: var(--mono); letter-spacing: 0.04em; }
+.formulaire-email select { min-height: 40px; }
+.connexion label.case { flex-direction: row; align-items: center; font-weight: 400; }

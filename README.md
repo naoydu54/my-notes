@@ -113,26 +113,26 @@ git clone <repository-url> notes && cd notes
 make docker        # or: docker build -t notes-app:latest .
 ```
 
-**2. Hash your password**
-
-The password itself is never stored.
-
-```sh
-docker run --rm -it notes-app hash-password
-```
-
-**3. Run the container**
+**2. Run the container**
 
 ```sh
 docker run -d --name notes \
   --read-only --security-opt no-new-privileges:true --memory 256m \
   -p 127.0.0.1:8090:8080 \
   -v /path/to/my/notes:/data/notes \
-  -e NOTES_UTILISATEUR=me \
-  -e 'NOTES_MOT_DE_PASSE_EMPREINTE=$argon2id$…' \
   -e NOTES_ORIGINE_PUBLIQUE=https://notes.example.com \
   notes-app:latest
 ```
+
+**3. Create your account**
+
+On first start, the container log shows an **installation code** (`docker logs notes`, or in DSM: Container Manager → Container → notes → Log):
+
+```
+Première installation : ouvrez l'application et saisissez le code XXXX-XXXX …
+```
+
+Open the app: the "Create your account" screen asks for this code, then the username and password (at least 12 characters) of your choice. The code changes at each restart until the account exists, and works only once. The app then shows a **recovery key**, only once: keep it somewhere safe (see [Forgotten password](#forgotten-password)).
 
 **4. Serve it over HTTPS**
 
@@ -160,9 +160,9 @@ All settings are environment variables, with safe defaults. Their names are in F
 
 | Variable | Purpose | Default |
 |---|---|---|
-| `NOTES_UTILISATEUR` | Login name | *required* |
-| `NOTES_MOT_DE_PASSE_EMPREINTE` | argon2id hash (`hash-password`) | *required* |
 | `NOTES_ORIGINE_PUBLIQUE` | Exact public URL (`https://…`) | *required* |
+| `NOTES_UTILISATEUR` | Login name, **together with** `NOTES_MOT_DE_PASSE_EMPREINTE`. Both absent: the account is created in the app on first start (installation code in the log) | optional |
+| `NOTES_MOT_DE_PASSE_EMPREINTE` | argon2id hash (`docker run --rm -it notes-app hash-password`; in a `compose.yaml`, double every `$`), **together with** `NOTES_UTILISATEUR`. When set, they replace the account created in the app | optional |
 | `NOTES_TOTP_SECRET` | TOTP secret; empty = disabled | empty |
 | `NOTES_CLE_SECRETE` | Optional secret (at least 32 characters, e.g. `openssl rand -base64 48`) mixed into the keys of sessions, shares, AI connector keys and passkeys. Setting or changing it **signs out every session and invalidates every share link, connector key and passkey** (passkeys must be registered again) | empty |
 | `NOTES_PROXYS_CONFIANCE` | Proxies trusted to send `X-Forwarded-For` (`aucun` for none) | container gateway |
@@ -177,10 +177,16 @@ All settings are environment variables, with safe defaults. Their names are in F
 | `NOTES_DOSSIER` | Notes folder inside the container | `/data/notes` |
 | `NOTES_ADRESSE` | Listening address inside the container | `:8080` |
 | `NOTES_JOURNAL` | Log level (`debug`, `info`…) | `info` |
+| `NOTES_SMTP_SERVEUR` | Email (SMTP) server for recovery links and alerts. When set, the `NOTES_SMTP_*` variables override the setting made in the app (then shown read-only) | empty |
+| `NOTES_SMTP_PORT` | SMTP port | `587` (`465` with `tls`, `25` with `aucune`) |
+| `NOTES_SMTP_SECURITE` | `tls` (TLS from the start), `starttls` or `aucune` (none, local relay); the certificate is always verified | `starttls` |
+| `NOTES_SMTP_UTILISATEUR`, `NOTES_SMTP_MOT_DE_PASSE` | SMTP credentials (empty: none) | empty |
+| `NOTES_SMTP_EXPEDITEUR` | Sender address | `NOTES_SMTP_UTILISATEUR` |
+| `NOTES_EMAIL_RECUPERATION` | Address receiving recovery links and alerts (required with `NOTES_SMTP_SERVEUR`) | empty |
 
 The app creates a hidden `.notes-app/` folder inside the notes folder. It holds shared preferences, version history, the trash log, sessions, shares and AI connector keys (fingerprints only).
 
-It also holds the sign-in history (`connexions.json`: last 50 sign-ins, device, masked IP address) and the passkeys (`cles-acces.json`: public keys only, sealed with an HMAC). An invalid duration (`NOTES_SESSION_DUREE_MAX`, `NOTES_SESSION_INACTIVITE`) stops the server at startup with an explicit message; the policy in force is shown (read-only) in **Settings → Security**.
+It also holds the sign-in history (`connexions.json`: last 50 sign-ins, device, masked IP address), the passkeys (`cles-acces.json`: public keys only, sealed with an HMAC) and, for an account created in the app, the account (`compte.json`: username, argon2id password hash, recovery key hash, email settings with the SMTP password encrypted; sealed with an HMAC, mode 0600). An unreadable or hand-edited `compte.json` stops the server at startup with an explicit message: it never falls back to installation mode by itself. An invalid duration (`NOTES_SESSION_DUREE_MAX`, `NOTES_SESSION_INACTIVITE`) stops the server at startup with an explicit message; the policy in force is shown (read-only) in **Settings → Security**.
 
 Synology technical folders (`@eaDir`, `#recycle`, `#snapshot`) are ignored like hidden items: they never show up in the tree or in search, and the import does not copy them.
 
@@ -196,6 +202,7 @@ Synology technical folders (`@eaDir`, `#recycle`, `#snapshot`) are ignored like 
 - **Update the base images regularly**; they are pinned by digest in the `Dockerfile` (`golang:1.27-alpine`, `node:24-alpine`, `distroless`), so security fixes only arrive when you bump them: `docker pull golang:1.27-alpine`, then `docker inspect --format '{{index .RepoDigests 0}}' golang:1.27-alpine` prints the new digest (`sha256:…`) to copy into the `FROM` lines; rebuild the image.
 - **Turn on two-factor authentication (TOTP)** if the app is reachable from the Internet.
 - **Set `NOTES_CLE_SECRETE`**: without it, someone who knows your `compose.yaml` and can write to the notes folder could forge a session.
+- **Write access to the notes folder amounts to access to the account** created in the app: deleting `.notes-app/compte.json` and restarting the container reopens the installation (with a new code, readable only in the container log), as was already the case with `sessions.json`. With `NOTES_CLE_SECRETE`, a forged or edited `compte.json` is refused, and the stored SMTP password is encrypted with a key that depends on it (without it, this encryption only protects against a casual read: the key can be derived from the file itself). Protect write access to the shared folder.
 - **A read-only AI connector key reads the whole vault** (the folder restriction only applies to writing): only give it to an assistant you trust with all your notes.
 
 ## Account security (Settings → Security)
@@ -203,6 +210,18 @@ Synology technical folders (`@eaDir`, `#recycle`, `#snapshot`) are ignored like 
 - **Signed-in devices**: every open session, with the recognized device (“iPhone · Safari”), sign-in date, last activity (updated at most every 5 minutes) and approximate IP address (IPv4 without its last number, IPv6 reduced to its /48 prefix; the full address is never stored). **Sign out** and **Sign out all other devices** buttons.
 - **Recent sign-ins**: the last 50 successful sign-ins (date, device, approximate address, method: password, password + code, passkey). After each sign-in, a discreet banner recalls the previous sign-in and highlights the **failed attempts** since then.
 - **Passkeys**: sign in with Face ID, Touch ID, a fingerprint or a security key, with no password or code (the passkey verifies the user itself; it is the safest method). The password remains available as a fallback. Adding a passkey requires typing the password again (and the TOTP code). Passkeys need a public address with a **domain name** (HTTPS), not an IP address; their identifier (RP ID) is the host name of `NOTES_ORIGINE_PUBLIQUE`: **changing the domain name makes existing passkeys unusable**. Changing the password or TOTP does not remove them; changing `NOTES_CLE_SECRETE` (or `NOTES_UTILISATEUR`) does. Without `NOTES_CLE_SECRETE`, the seal of the passkey file offers little protection (it then depends only on the user name): set it.
+
+## Forgotten password
+
+For an account created in the app (without `NOTES_UTILISATEUR` and `NOTES_MOT_DE_PASSE_EMPREINTE`):
+
+- **Change the password**: Settings → Security → "Change the password" (current password, TOTP code if enabled, new password twice). Other devices are signed out; shares, connector keys and passkeys stay valid.
+- **Recovery key**: given when the account is created, only once (Copy button, then "I have saved my key"); only its hash is stored. On the sign-in screen, "Forgot your password?" → key + new password: the password is changed, **every device is signed out**, the used key stops working and a new one is shown. A new key can be created at any time in Settings → Security (password asked again).
+- **Link by email (optional)**: if an email server is set up (Settings → Security → "Recovery email", also offered when the account is created, or `NOTES_SMTP_*` variables), "Forgot your password?" → "Receive a link by email" sends a **single-use link valid for 15 minutes** (at most 3 emails per hour; the answer is the same whether email is set up or not). The link is built from `NOTES_ORIGINE_PUBLIQUE`. A "Send a test email" button checks the setting and shows the email server's error, if any. For Gmail or Outlook, use an app password.
+- **Alerts**: if email is set up, a message warns you when the password or the recovery key changes.
+- Attempts (installation code, recovery key, link) are counted by the same rate limit as sign-in and show up in recent sign-ins.
+
+For an account defined by `NOTES_UTILISATEUR` and `NOTES_MOT_DE_PASSE_EMPREINTE`, the password is changed in the configuration (new hash with `hash-password`, then restart); recovery from the app is not offered.
 
 ## AI connector
 

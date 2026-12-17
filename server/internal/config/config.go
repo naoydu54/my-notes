@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"notes-app/server/internal/courriel"
 	"notes-app/server/internal/fichiers"
 )
 
@@ -24,10 +25,13 @@ const LongueurMinCleSecrete = 32
 
 // Config regroupe tous les réglages du serveur.
 type Config struct {
-	Adresse             string // NOTES_ADRESSE : adresse d'écoute HTTP (défaut ":8080")
-	DossierNotes        string // NOTES_DOSSIER : dossier des notes (défaut "/data/notes")
-	Utilisateur         string // NOTES_UTILISATEUR : identifiant de connexion (obligatoire)
-	EmpreinteMotDePasse string // NOTES_MOT_DE_PASSE_EMPREINTE : empreinte argon2id (obligatoire)
+	Adresse      string // NOTES_ADRESSE : adresse d'écoute HTTP (défaut ":8080")
+	DossierNotes string // NOTES_DOSSIER : dossier des notes (défaut "/data/notes")
+	// NOTES_UTILISATEUR et NOTES_MOT_DE_PASSE_EMPREINTE (empreinte argon2id) :
+	// facultatives, mais ensemble. Absentes, le compte est créé depuis
+	// l'interface à la première installation (.notes-app/compte.json).
+	Utilisateur         string
+	EmpreinteMotDePasse string
 	SecretTOTP          string // NOTES_TOTP_SECRET : secret base32 ; vide = TOTP désactivé
 	// NOTES_CLE_SECRETE (facultatif, 32 caractères au moins) : secret mêlé à
 	// la dérivation des clés HMAC (sessions, partages, connecteurs). Jamais
@@ -62,6 +66,14 @@ type Config struct {
 	// utilisable avec une clé créée dans l'interface ; 0 = fonction absente
 	// (routes en 404).
 	ConnecteurIA bool
+	// NOTES_SMTP_SERVEUR, NOTES_SMTP_PORT, NOTES_SMTP_SECURITE (tls |
+	// starttls | aucune), NOTES_SMTP_UTILISATEUR, NOTES_SMTP_MOT_DE_PASSE,
+	// NOTES_SMTP_EXPEDITEUR et NOTES_EMAIL_RECUPERATION (facultatives) :
+	// e-mails de récupération et d'alerte d'un compte créé depuis
+	// l'interface. Définies, elles priment sur la configuration faite dans
+	// l'interface (affichée alors en lecture seule). nil : non définies.
+	SMTP              *courriel.Config
+	EmailRecuperation string
 }
 
 // Charger lit la configuration via la fonction getenv (os.Getenv en production).
@@ -83,11 +95,14 @@ func Charger(getenv func(string) string) (Config, error) {
 			"(générez-la avec « openssl rand -base64 48 »), ou laissez-la vide", LongueurMinCleSecrete))
 	}
 
-	if c.Utilisateur == "" {
-		erreurs = append(erreurs, errors.New("NOTES_UTILISATEUR est obligatoire"))
+	if c.Utilisateur == "" && c.EmpreinteMotDePasse != "" {
+		erreurs = append(erreurs, errors.New("NOTES_MOT_DE_PASSE_EMPREINTE est définie mais pas NOTES_UTILISATEUR : "+
+			"définissez les deux, ou aucune des deux (le compte est alors créé depuis l'interface)"))
 	}
-	if c.EmpreinteMotDePasse == "" {
-		erreurs = append(erreurs, errors.New("NOTES_MOT_DE_PASSE_EMPREINTE est obligatoire (générez-la avec « notes hash-password »)"))
+	if c.Utilisateur != "" && c.EmpreinteMotDePasse == "" {
+		erreurs = append(erreurs, errors.New("NOTES_UTILISATEUR est définie mais pas NOTES_MOT_DE_PASSE_EMPREINTE "+
+			"(générez-la avec « notes hash-password ») : définissez les deux, ou aucune des deux "+
+			"(le compte est alors créé depuis l'interface)"))
 	}
 
 	origine, err := normaliserOrigine(getenv("NOTES_ORIGINE_PUBLIQUE"))
@@ -160,6 +175,11 @@ func Charger(getenv func(string) string) (Config, error) {
 		erreurs = append(erreurs, err)
 	}
 
+	c.SMTP, c.EmailRecuperation, err = lireSMTP(getenv)
+	if err != nil {
+		erreurs = append(erreurs, err)
+	}
+
 	switch c.NiveauJournal {
 	case "debug", "info", "warn", "error":
 	default:
@@ -167,6 +187,58 @@ func Charger(getenv func(string) string) (Config, error) {
 	}
 
 	return c, errors.Join(erreurs...)
+}
+
+// variablesSMTP : variables de l'envoi d'e-mails (hors serveur).
+var variablesSMTP = []string{"NOTES_SMTP_PORT", "NOTES_SMTP_SECURITE", "NOTES_SMTP_UTILISATEUR",
+	"NOTES_SMTP_MOT_DE_PASSE", "NOTES_SMTP_EXPEDITEUR", "NOTES_EMAIL_RECUPERATION"}
+
+// lireSMTP lit NOTES_SMTP_* et NOTES_EMAIL_RECUPERATION. Le mot de passe
+// n'est jamais recopié dans un message d'erreur.
+func lireSMTP(getenv func(string) string) (*courriel.Config, string, error) {
+	serveur := strings.TrimSpace(getenv("NOTES_SMTP_SERVEUR"))
+	if serveur == "" {
+		for _, v := range variablesSMTP {
+			if strings.TrimSpace(getenv(v)) != "" {
+				return nil, "", fmt.Errorf("%s est définie mais pas NOTES_SMTP_SERVEUR", v)
+			}
+		}
+		return nil, "", nil
+	}
+	c := courriel.Config{
+		Serveur:     serveur,
+		Securite:    valeur(getenv, "NOTES_SMTP_SECURITE", courriel.SecuriteStartTLS),
+		Utilisateur: strings.TrimSpace(getenv("NOTES_SMTP_UTILISATEUR")),
+		MotDePasse:  getenv("NOTES_SMTP_MOT_DE_PASSE"),
+		Expediteur:  strings.TrimSpace(getenv("NOTES_SMTP_EXPEDITEUR")),
+	}
+	if c.Expediteur == "" {
+		c.Expediteur = c.Utilisateur
+	}
+	switch strings.ToLower(c.Securite) {
+	case courriel.SecuriteTLS:
+		c.Port = 465
+	case courriel.SecuriteAucune:
+		c.Port = 25
+	default:
+		c.Port = 587
+	}
+	if v := strings.TrimSpace(getenv("NOTES_SMTP_PORT")); v != "" {
+		n, err := strconv.Atoi(v)
+		if err != nil {
+			return nil, "", fmt.Errorf("NOTES_SMTP_PORT invalide (%q) : nombre attendu (465 ou 587 en général)", v)
+		}
+		c.Port = n
+	}
+	c, err := c.Valider()
+	if err != nil {
+		return nil, "", fmt.Errorf("configuration NOTES_SMTP_* invalide : %v", err)
+	}
+	adresse, err := courriel.ValiderAdresse(getenv("NOTES_EMAIL_RECUPERATION"))
+	if err != nil {
+		return nil, "", errors.New("NOTES_EMAIL_RECUPERATION absente ou invalide (adresse qui recevra les liens de récupération et les alertes)")
+	}
+	return &c, adresse, nil
 }
 
 // validerDossierRelatif applique au dossier des pièces jointes les règles
@@ -182,6 +254,12 @@ func validerDossierRelatif(d string) error {
 		}
 	}
 	return nil
+}
+
+// CompteParEnvironnement : le compte est défini par NOTES_UTILISATEUR et
+// NOTES_MOT_DE_PASSE_EMPREINTE (sinon : compte.json, créé depuis l'interface).
+func (c Config) CompteParEnvironnement() bool {
+	return c.Utilisateur != "" && c.EmpreinteMotDePasse != ""
 }
 
 // TOTPActif indique si la double authentification est activée.

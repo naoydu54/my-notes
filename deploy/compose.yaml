@@ -1,5 +1,7 @@
 # Container Manager (Synology) : Projet > Créer > coller ce fichier.
-# Remplir les 4 lignes marquées ◀. Autres réglages : voir LISEZMOI.md.
+# Remplir les 2 lignes marquées ◀, puis lancer : le compte se crée dans
+# l'application avec le code affiché dans le Journal du conteneur.
+# Autres réglages : voir LISEZMOI.md.
 
 services:
   notes:
@@ -12,8 +14,6 @@ services:
       - /volume1/notes:/data/notes            # ◀ dossier des notes
     environment:
       TZ: Europe/Paris
-      NOTES_UTILISATEUR: "moi"                # ◀ identifiant
-      NOTES_MOT_DE_PASSE_EMPREINTE: ""        # ◀ « hash-password », chaque $ doublé en $$
       NOTES_ORIGINE_PUBLIQUE: "https://notes.exemple.fr"   # ◀ adresse exacte
     read_only: true
     security_opt: [no-new-privileges:true]

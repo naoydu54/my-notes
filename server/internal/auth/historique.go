@@ -30,6 +30,9 @@ const (
 	MethodeMotDePasse     = "mot-de-passe"
 	MethodeMotDePasseCode = "mot-de-passe+code"
 	MethodeCleAcces       = "cle-acces"
+	// MethodeRecuperation : mot de passe oublié (clé de récupération ou
+	// lien reçu par e-mail).
+	MethodeRecuperation = "recuperation"
 )
 
 // StockageFichier : un fichier interne de l'application (lecture : nil s'il
@@ -103,7 +106,7 @@ func NouvelHistorique(st StockageFichier, surErreur func(error)) (*Historique, e
 		}
 		c.Systeme, c.Navigateur, c.IP = nettoyerLibelle(c.Systeme), nettoyerLibelle(c.Navigateur), nettoyerLibelle(c.IP)
 		switch c.Methode {
-		case MethodeMotDePasse, MethodeMotDePasseCode, MethodeCleAcces:
+		case MethodeMotDePasse, MethodeMotDePasseCode, MethodeCleAcces, MethodeRecuperation:
 		default:
 			c.Methode = ""
 		}

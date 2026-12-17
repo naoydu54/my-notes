@@ -485,6 +485,16 @@ func (s *Sessions) SupprimerAutres(courant string) int {
 	return n
 }
 
+// SupprimerToutes ferme toutes les sessions (mot de passe réinitialisé) ;
+// renvoie le nombre de sessions fermées.
+func (s *Sessions) SupprimerToutes() int {
+	s.mu.Lock()
+	n := len(s.parCle)
+	clear(s.parCle)
+	s.enregistrerVerrouilleEtDeverrouiller()
+	return n
+}
+
 // enregistrerVerrouilleEtDeverrouiller enregistre l'état (si la persistance
 // est active) ; appelée avec s.mu verrouillé, qu'elle libère.
 func (s *Sessions) enregistrerVerrouilleEtDeverrouiller() {

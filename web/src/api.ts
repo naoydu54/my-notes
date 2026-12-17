@@ -11,10 +11,17 @@ export interface EtatSession {
    * existe des clés enregistrées (rien n'est révélé à un visiteur anonyme).
    */
   clesAcces?: boolean
+  /** Première installation : aucun compte n'existe encore (écran « Créer votre compte »). */
+  installation?: boolean
+  /**
+   * Compte créé depuis l'interface (compte.json) : mot de passe modifiable,
+   * « Mot de passe oublié ? » proposé. Faux : compte défini par la configuration.
+   */
+  compteModifiable?: boolean
 }
 
 /** Méthode d'une connexion réussie. */
-export type MethodeConnexion = 'mot-de-passe' | 'mot-de-passe+code' | 'cle-acces' | ''
+export type MethodeConnexion = 'mot-de-passe' | 'mot-de-passe+code' | 'cle-acces' | 'recuperation' | ''
 
 /** Une connexion réussie (historique). Système, navigateur et IP : "" si inconnus. */
 export interface Connexion {
@@ -37,6 +44,8 @@ export interface Echecs {
 export interface ResultatConnexion extends EtatSession {
   precedente?: Connexion | null
   echecs?: Echecs | null
+  /** Nouvelle clé de récupération (installation, récupération par clé) : affichée une seule fois. */
+  cleRecuperation?: string
 }
 
 export class ErreurApi extends Error {
@@ -114,6 +123,10 @@ const ROUTES_CONNEXION = new Set([
   '/api/deconnexion',
   '/api/connexion/cle-acces/debut',
   '/api/connexion/cle-acces/fin',
+  '/api/installation',
+  '/api/recuperation/cle',
+  '/api/recuperation/email',
+  '/api/recuperation/lien',
 ])
 
 /** Envoie une requête JSON et renvoie la réponse décodée, ou lève une ErreurApi lisible. */
@@ -170,6 +183,71 @@ export const seConnecter = (identifiant: string, motDePasse: string, code: strin
   appeler<ResultatConnexion>('/api/connexion', { methode: 'POST', corps: { identifiant, motDePasse, code } })
 
 export const seDeconnecter = () => appeler<EtatSession>('/api/deconnexion', { methode: 'POST' })
+
+// --- Compte : installation, mot de passe, récupération ---------------------------
+
+/** Première installation : crée le compte avec le code affiché dans le journal, puis connecte. */
+export const installer = (code: string, identifiant: string, motDePasse: string) =>
+  appeler<ResultatConnexion>('/api/installation', { methode: 'POST', corps: { code, identifiant, motDePasse } })
+
+/** Mot de passe oublié : clé de récupération + nouveau mot de passe ; une nouvelle clé est renvoyée. */
+export const recupererParCle = (cle: string, nouveau: string) =>
+  appeler<ResultatConnexion>('/api/recuperation/cle', { methode: 'POST', corps: { cle, nouveau } })
+
+/** Mot de passe oublié : demande un lien par e-mail (même réponse que l'e-mail soit configuré ou non). */
+export const demanderLienRecuperation = () => appeler<{ ok: boolean }>('/api/recuperation/email', { methode: 'POST', corps: {} })
+
+/** Lien reçu par e-mail : nouveau mot de passe. */
+export const recupererParLien = (jeton: string, nouveau: string) =>
+  appeler<ResultatConnexion>('/api/recuperation/lien', { methode: 'POST', corps: { jeton, nouveau } })
+
+/** Envoi d'e-mails : source « variables » (lecture seule), « interface », ou "" (aucun). */
+export interface ConfigEmail {
+  source: '' | 'variables' | 'interface'
+  serveur?: string
+  port?: number
+  securite?: 'tls' | 'starttls' | 'aucune'
+  utilisateur?: string
+  motDePasseDefini?: boolean
+  expediteur?: string
+  adresse?: string
+}
+
+export interface EtatCompte {
+  /** Compte créé depuis l'interface (sinon : défini par la configuration du serveur). */
+  modifiable: boolean
+  totp: boolean
+  recuperation?: { creee: string } | null
+  email?: ConfigEmail
+}
+
+export const lireCompte = (f?: typeof fetch) => appeler<EtatCompte>('/api/compte', {}, f)
+
+export const changerMotDePasse = (ancien: string, code: string, nouveau: string) =>
+  appeler<{ ok: boolean; autresDeconnectes: number }>('/api/compte/mot-de-passe', { methode: 'POST', corps: { ancien, code, nouveau } })
+
+export const regenererCleRecuperation = (motDePasse: string, code: string) =>
+  appeler<{ cle: string }>('/api/compte/cle-recuperation', { methode: 'POST', corps: { motDePasse, code } })
+
+/** Réglage de l'envoi d'e-mails (mot de passe du compte redemandé). */
+export interface DemandeEmail {
+  motDePasse: string
+  code: string
+  desactiver?: boolean
+  serveur?: string
+  port?: number
+  securite?: string
+  utilisateur?: string
+  /** Mot de passe SMTP ; ignoré si motDePasseSmtpInchange. */
+  motDePasseSmtp?: string
+  motDePasseSmtpInchange?: boolean
+  expediteur?: string
+  adresse?: string
+}
+
+export const configurerEmail = (d: DemandeEmail) => appeler<{ ok: boolean }>('/api/compte/email', { methode: 'POST', corps: d })
+
+export const testerEmail = () => appeler<{ ok: boolean; adresse: string }>('/api/compte/email/test', { methode: 'POST', corps: {} })
 
 // --- Fichiers ----------------------------------------------------------------
 

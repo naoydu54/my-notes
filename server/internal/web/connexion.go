@@ -50,7 +50,14 @@ func (s *Serveur) etatSession(w http.ResponseWriter, r *http.Request) {
 		// l'écran de connexion propose le bouton si le navigateur les prend en
 		// charge. Ne dit pas s'il existe des clés enregistrées (information
 		// réservée à l'utilisateur connecté).
-		"clesAcces": s.clesAcces != nil}
+		"clesAcces": s.clesAcces != nil && !s.enInstallation()}
+	if s.enInstallation() {
+		// Première installation : l'interface affiche « Créer votre compte ».
+		rep["installation"] = true
+	}
+	// Compte créé depuis l'interface : mot de passe modifiable (Réglages →
+	// Sécurité) ; sinon il se change dans la configuration du serveur.
+	rep["compteModifiable"] = !s.cfg.CompteParEnvironnement()
 	if u, ok := s.utilisateurConnecte(r); ok {
 		rep["connecte"] = true
 		rep["utilisateur"] = u
@@ -106,20 +113,21 @@ func (s *Serveur) connexion(w http.ResponseWriter, r *http.Request) {
 	if s.totp != nil {
 		methode = auth.MethodeMotDePasseCode
 	}
-	s.ouvrirSession(w, r, ip, methode)
+	s.ouvrirSession(w, r, ip, methode, nil)
 }
 
 // ouvrirSession termine une connexion réussie : nouvelle session (l'éventuelle
 // ancienne session du navigateur est fermée), cookie, historique des
 // connexions. La réponse indique la connexion précédente et les tentatives
 // échouées depuis (bandeau affiché par l'interface).
-func (s *Serveur) ouvrirSession(w http.ResponseWriter, r *http.Request, ip, methode string) {
+// extra : champs ajoutés à la réponse (ex. nouvelle clé de récupération).
+func (s *Serveur) ouvrirSession(w http.ResponseWriter, r *http.Request, ip, methode string, extra map[string]any) {
 	if ancien, err := r.Cookie(NomCookie); err == nil {
 		s.sessions.Supprimer(ancien.Value)
 	}
 	systeme, navigateur := auth.DecrireAppareil(r.UserAgent())
 	ipMasquee := auth.MasquerIP(ip)
-	id, err := s.sessions.CreerAvec(s.cfg.Utilisateur, auth.Client{Systeme: systeme, Navigateur: navigateur, IP: ipMasquee})
+	id, err := s.sessions.CreerAvec(s.utilisateur(), auth.Client{Systeme: systeme, Navigateur: navigateur, IP: ipMasquee})
 	if err != nil {
 		s.journal.Error("création de session impossible", "erreur", err)
 		erreurJSON(w, r, http.StatusInternalServerError, "Erreur interne.")
@@ -138,10 +146,14 @@ func (s *Serveur) ouvrirSession(w http.ResponseWriter, r *http.Request, ip, meth
 		Date: s.maintenant().UTC(), Systeme: systeme, Navigateur: navigateur, IP: ipMasquee, Methode: methode,
 	})
 	s.journal.Info("connexion réussie", "ip", ip, "methode", methode)
-	ecrireJSON(w, http.StatusOK, map[string]any{
-		"connecte": true, "utilisateur": s.cfg.Utilisateur,
+	rep := map[string]any{
+		"connecte": true, "utilisateur": s.utilisateur(),
 		"precedente": prec.Connexion, "echecs": prec.Echecs,
-	})
+	}
+	for k, v := range extra {
+		rep[k] = v
+	}
+	ecrireJSON(w, http.StatusOK, rep)
 }
 
 // verifierIdentifiants vérifie identifiant, mot de passe et code TOTP.
@@ -170,14 +182,19 @@ func (s *Serveur) verifierIdentifiantsDetail(ctx context.Context, d demandeConne
 	case <-ctx.Done():
 		return false, false, ctx.Err()
 	}
-	mdpOK := s.empreinte.Verifier(d.MotDePasse)
+	c := s.compteCourant()
+	if c == nil {
+		<-s.verification
+		return false, false, nil
+	}
+	mdpOK := c.empreinte.Verifier(d.MotDePasse)
 	// Rend immédiatement au système les 64 Mo utilisés par argon2id :
 	// la connexion est rare et la mémoire du NAS est partagée.
 	debug.FreeOSMemory()
 	<-s.verification
 
 	// Comparaison des empreintes : même longueur, donc temps constant.
-	a, b := sha256.Sum256([]byte(d.Identifiant)), sha256.Sum256([]byte(s.cfg.Utilisateur))
+	a, b := sha256.Sum256([]byte(d.Identifiant)), sha256.Sum256([]byte(c.utilisateur))
 	idOK := subtle.ConstantTimeCompare(a[:], b[:]) == 1
 	if !idOK || !mdpOK {
 		return false, false, nil

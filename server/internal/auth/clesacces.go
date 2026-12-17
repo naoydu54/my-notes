@@ -205,6 +205,20 @@ func NouvellesClesAcces(origine, utilisateur string, cle []byte, st StockageFich
 	}, nil
 }
 
+// Reinitialiser change l'identifiant du compte et la clé HMAC (compte créé
+// depuis l'interface pendant que le serveur tourne), oublie les défis en
+// cours, puis relit le fichier avec la nouvelle clé (des clés scellées avec
+// une autre clé sont ignorées, voir Charger).
+func (c *ClesAcces) Reinitialiser(utilisateur string, cle []byte) error {
+	m := hmac.New(sha256.New, cle)
+	m.Write([]byte("identifiant-webauthn"))
+	c.mu.Lock()
+	c.utilisateur, c.cle, c.handle = utilisateur, bytes.Clone(cle), m.Sum(nil)
+	clear(c.defis)
+	c.mu.Unlock()
+	return c.Charger()
+}
+
 func (c *ClesAcces) sceau(cles []byte) string {
 	m := hmac.New(sha256.New, c.cle)
 	m.Write([]byte("cles-acces/v1\n"))

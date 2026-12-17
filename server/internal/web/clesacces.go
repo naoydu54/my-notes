@@ -232,5 +232,5 @@ func (s *Serveur) finConnexionCle(w http.ResponseWriter, r *http.Request) {
 	if res.Alerte {
 		s.journal.Warn("clé d'accès : compteur de signatures en régression (copie possible de la clé)", "nom", res.Cle.Nom, "ip", ip)
 	}
-	s.ouvrirSession(w, r, ip, auth.MethodeCleAcces)
+	s.ouvrirSession(w, r, ip, auth.MethodeCleAcces, nil)
 }

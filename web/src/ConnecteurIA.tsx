@@ -37,7 +37,7 @@ async function copier(texte: string, champ: HTMLInputElement | HTMLTextAreaEleme
 }
 
 /** Champ en lecture seule avec bouton « Copier ». */
-function ChampCopiable({ libelle, valeur, multiligne = false }: { libelle: string; valeur: string; multiligne?: boolean }) {
+export function ChampCopiable({ libelle, valeur, multiligne = false }: { libelle: string; valeur: string; multiligne?: boolean }) {
   const champ = useRef<HTMLInputElement & HTMLTextAreaElement>(null)
   const [copie, setCopie] = useState(false)
   const t = useT()

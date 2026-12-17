@@ -116,7 +116,7 @@ func (s *Serveur) verifierMotDePasseRedemande(w http.ResponseWriter, r *http.Req
 		erreurJSON(w, r, http.StatusTooManyRequests, "Trop de tentatives. Réessayez dans "+formaterDuree(reste)+".")
 		return false
 	}
-	ok, codeDejaUtilise, err := s.verifierIdentifiantsDetail(r.Context(), demandeConnexion{Identifiant: s.cfg.Utilisateur, MotDePasse: motDePasse, Code: code})
+	ok, codeDejaUtilise, err := s.verifierIdentifiantsDetail(r.Context(), demandeConnexion{Identifiant: s.utilisateur(), MotDePasse: motDePasse, Code: code})
 	if err != nil {
 		s.limiteur.Annuler(cleIP)
 		erreurJSON(w, r, http.StatusServiceUnavailable, "Serveur occupé, réessayez dans un instant.")

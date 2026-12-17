@@ -579,6 +579,9 @@ func (s *Service) EcrireSessions(contenu []byte) error {
 const (
 	FichierConnexions = "connexions.json"
 	FichierClesAcces  = "cles-acces.json"
+	// FichierCompte : compte créé depuis l'interface (première installation),
+	// quand il n'est pas défini par les variables d'environnement.
+	FichierCompte = "compte.json"
 )
 
 const tailleMaxFichierPrive = 1 << 20
@@ -590,11 +593,11 @@ type FichierPrive struct {
 	chemin string
 }
 
-// FichierPrive renvoie l'accès au fichier interne nom (FichierConnexions ou
-// FichierClesAcces) ; tout autre nom est refusé à l'usage.
+// FichierPrive renvoie l'accès au fichier interne nom (FichierConnexions,
+// FichierClesAcces ou FichierCompte) ; tout autre nom est refusé à l'usage.
 func (s *Service) FichierPrive(nom string) FichierPrive {
 	switch nom {
-	case FichierConnexions, FichierClesAcces:
+	case FichierConnexions, FichierClesAcces, FichierCompte:
 		return FichierPrive{s: s, chemin: DossierApplication + "/" + nom}
 	}
 	return FichierPrive{s: s}

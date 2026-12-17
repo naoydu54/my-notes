@@ -40,13 +40,22 @@ const aide = `Utilisation : notes <commande>
 Commandes :
   serve          démarre le serveur de notes
   import         importe un coffre Obsidian (voir « notes import --help »)
-  hash-password  génère l'empreinte du mot de passe (à mettre dans NOTES_MOT_DE_PASSE_EMPREINTE)
+  hash-password  génère l'empreinte du mot de passe (facultatif : pour NOTES_MOT_DE_PASSE_EMPREINTE)
   healthcheck    vérifie que le serveur répond (code de sortie 0 si oui)
 
+Compte : sans NOTES_UTILISATEUR ni NOTES_MOT_DE_PASSE_EMPREINTE, le compte est créé depuis
+l'interface au premier lancement, avec le code d'installation écrit dans le journal du
+conteneur (« Première installation : … saisissez le code XXXX-XXXX ») ; il est enregistré
+dans .notes-app/compte.json du dossier des notes (mot de passe modifiable dans Réglages →
+Sécurité, clé de récupération et lien par e-mail en cas d'oubli). Pouvoir écrire dans le
+dossier des notes équivaut à pouvoir prendre le compte ; NOTES_CLE_SECRETE durcit ce point.
+
 Variables d'environnement de « serve » :
-  NOTES_UTILISATEUR             identifiant de connexion (obligatoire)
-  NOTES_MOT_DE_PASSE_EMPREINTE  empreinte argon2id du mot de passe (obligatoire)
   NOTES_ORIGINE_PUBLIQUE        adresse publique, ex. https://notes.exemple.fr (obligatoire)
+  NOTES_UTILISATEUR             facultatif, avec NOTES_MOT_DE_PASSE_EMPREINTE : identifiant de connexion
+                                (définies toutes les deux, elles remplacent le compte créé dans l'interface)
+  NOTES_MOT_DE_PASSE_EMPREINTE  facultatif, avec NOTES_UTILISATEUR : empreinte argon2id du mot de passe
+                                (« notes hash-password »)
   NOTES_TOTP_SECRET             secret TOTP en base32 (vide = double authentification désactivée)
   NOTES_CLE_SECRETE             facultatif, 32 caractères au moins (ex. « openssl rand -base64 48 ») :
                                 secret ajouté aux clés des sessions, partages, clés de connecteur
@@ -72,6 +81,16 @@ Variables d'environnement de « serve » :
   Clés d'accès (passkeys) : disponibles si NOTES_ORIGINE_PUBLIQUE est un nom de domaine (ou
   localhost), pas une adresse IP ; identifiant de partie de confiance = nom d'hôte de l'origine.
   NOTES_JOURNAL                 niveau du journal : debug, info, warn, error (défaut info)
+  E-mails de récupération et d'alerte (facultatif ; sinon configurables dans Réglages → Sécurité ;
+  définies, ces variables priment et l'interface les affiche en lecture seule) :
+  NOTES_SMTP_SERVEUR            serveur SMTP, ex. smtp.exemple.fr
+  NOTES_SMTP_PORT               port (défaut 587, ou 465 avec tls, 25 avec aucune)
+  NOTES_SMTP_SECURITE           tls (TLS dès la connexion), starttls ou aucune (défaut starttls)
+  NOTES_SMTP_UTILISATEUR        identifiant SMTP (vide : pas d'identification)
+  NOTES_SMTP_MOT_DE_PASSE       mot de passe SMTP
+  NOTES_SMTP_EXPEDITEUR         adresse de l'expéditeur (défaut : NOTES_SMTP_UTILISATEUR)
+  NOTES_EMAIL_RECUPERATION      adresse qui reçoit les liens de récupération et les alertes
+                                (obligatoire avec NOTES_SMTP_SERVEUR)
 `
 
 func main() {
@@ -180,7 +199,7 @@ func servir() error {
 	go func() {
 		journal.Info("serveur de notes démarré",
 			"adresse", cfg.Adresse, "dossier", cfg.DossierNotes, "origine", cfg.OriginePublique,
-			"totp", cfg.TOTPActif(), "proxys_confiance", len(cfg.ProxysConfiance))
+			"totp", cfg.TOTPActif(), "proxys_confiance", len(cfg.ProxysConfiance), "compte", modeCompte(cfg, srv))
 		erreurs <- httpSrv.ListenAndServe()
 	}()
 
@@ -200,6 +219,17 @@ func servir() error {
 	srv.Fermer()
 	journal.Info("serveur arrêté")
 	return nil
+}
+
+// modeCompte : origine du compte, pour le journal de démarrage.
+func modeCompte(cfg config.Config, srv *web.Serveur) string {
+	switch {
+	case cfg.CompteParEnvironnement():
+		return "variables d'environnement"
+	case srv.EnInstallation():
+		return "à créer (première installation)"
+	}
+	return "compte.json"
 }
 
 // genererEmpreinte lit le mot de passe (sans l'afficher si on est dans un terminal)
